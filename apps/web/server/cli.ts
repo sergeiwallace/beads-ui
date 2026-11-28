@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ADMIN_USAGE, adminMain, isAdminCommand } from "./admin-cli.ts";
 import { type ConfigEnv, DEFAULT_PORT, readWebConfig } from "./config.ts";
+import { dependencyDrift } from "./dependencies.ts";
 import { StartRefused, startServer } from "./server.ts";
 import { installServiceMain, SERVICE_USAGE } from "./service.ts";
 
@@ -107,6 +108,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     const config = await readWebConfig(repoRoot, configEnv);
     for (const problem of config.problems) process.stderr.write(`beads-ui.toml: ${problem}\n`);
     const port = parsePort(values.port) ?? config.port ?? DEFAULT_PORT;
+    const drift = await dependencyDrift(REPO_DIR);
+    if (drift.length > 0) {
+      const shown =
+        drift.slice(0, 5).join(", ") + (drift.length > 5 ? `, +${drift.length - 5} more` : "");
+      throw new StartRefused(
+        `node_modules does not match package-lock.json (${shown}): run npm ci in ${REPO_DIR}, then start again`,
+      );
+    }
     await ensureClient();
     const running = await startServer({ repoRoot, port, clientDir: CLIENT_DIR, configEnv });
     const stores = running.stores.length === 0 ? "no store open" : running.stores.join(", ");

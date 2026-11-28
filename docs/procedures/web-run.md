@@ -165,6 +165,18 @@ only ever one unit; it says `wrote`, `rewrote` or `kept`. After a rewrite, resta
 `systemctl --user restart beads-ui-web.service`. It refuses, writing nothing, when `bd` is not on
 `PATH` or the port is not a whole number from 1 to 65535.
 
+A served checkout must keep its dependencies in step with `package-lock.json`. At start the server
+compares the lockfile with npm's record of the install (the hidden lockfile npm writes inside the
+install folder), and
+refuses, naming the packages that differ and `npm ci`, before it builds the client: a merge that
+adds a dependency used to reach the build, which could not load it, and systemd restarted that
+failure every 5 seconds until someone ran `npm ci`. Optional packages are not compared, since npm
+skips the ones built for another platform. The `post-merge` hook keeps that from happening on a
+fast-forward: when a merge changed `package-lock.json` in a checkout that already has
+`node_modules`, it runs `npm ci` at the lowest CPU and IO priority, and the next restart comes up.
+A checkout with no `node_modules` is only told to run `npm ci`. `bash .githooks/install.sh`
+installs the hook along with the others.
+
 A user service starts at boot only when the user has lingering on; `install-service` says so when
 it is off. `loginctl enable-linger <user>` turns it on. Follow the server with
 `journalctl --user -u beads-ui-web.service`.
