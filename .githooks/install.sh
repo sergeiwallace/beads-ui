@@ -17,10 +17,10 @@ fi
 
 git config --local --unset-all core.hooksPath 2>/dev/null || true
 
-pre-commit install --overwrite --install-hooks --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
+pre-commit install --overwrite --install-hooks --hook-type pre-commit --hook-type commit-msg --hook-type pre-push --hook-type post-merge
 
 echo ""
-echo "Hooks active for pre-commit + commit-msg + pre-push stages."
+echo "Hooks active for pre-commit + commit-msg + pre-push + post-merge stages."
 echo "  - Skip specific hook:   SKIP=hook-id git commit"
 echo "  - Update hook pins:     pre-commit autoupdate"
 echo "  - Full-repo audit:      pre-commit run --all-files"

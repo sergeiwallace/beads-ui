@@ -115,6 +115,13 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+      - id: post-merge-deps
+        name: reinstall with npm ci when a merge changed package-lock.json
+        entry: node scripts/post-merge-deps.mjs
+        language: system
+        stages: [post-merge]
+        pass_filenames: false
+        always_run: true
       - id: bd-precommit-validate
         name: bd dual-ID invariant (a staged .beads/issues.jsonl mirror, if tracked)
         entry: bd-precommit-validate
