@@ -130,7 +130,7 @@ repos:
         always_run: true
       - id: bd-blocked-comment
         name: every blocked Beads issue carries its transition comment
-        entry: bash -c 'bd-blocked-check --current-repo --stage; rc=$?; if [ "$rc" -eq 2 ]; then exit 0; fi; exit "$rc"'
+        entry: bash -c 'if [ ! -d .beads ]; then exit 0; fi; bd-blocked-check --current-repo --stage; rc=$?; if [ "$rc" -eq 2 ]; then echo "bd-blocked-comment (.beads store exists but could not be read, exit 2)" >&2; fi; exit "$rc"'
         language: system
         stages: [pre-commit]
         pass_filenames: false
