@@ -3,7 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { ADMIN_USAGE, adminMain, isAdminCommand } from "./admin-cli.ts";
+import { ADMIN_USAGE, issueReceiverToken } from "./admin-cli.ts";
 import { type ConfigEnv, DEFAULT_PORT, readWebConfig } from "./config.ts";
 import { dependencyDrift } from "./dependencies.ts";
 import { StartRefused, startServer } from "./server.ts";
@@ -29,11 +29,10 @@ ${SERVICE_USAGE}
 Serves the beads-ui web app on http://127.0.0.1:<port>/ (default ${DEFAULT_PORT}, or
 [web] port in beads-ui.toml) for every Beads store on this host whose repository
 is on [hosts] allow_repos: the host's store inventory and the current directory's.
-Every request needs a browser session: run beads-ui-web login-link on this host
-and open the link it prints. The [auth] and [hosts] tables of your own
+The [auth] and [hosts] tables of your own
 beads-ui.toml must be set (the web app design, Configuration).
   --port <n>  the port; 0 picks a free one
-  --open      sign this host's browser in and open the Board`;
+  --open      open the Board in this host's browser`;
 
 async function newestMtime(path: string): Promise<number> {
   const info = await stat(path).catch(() => undefined);
@@ -81,7 +80,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     home: process.env.HOME,
   };
   const command = argv[0];
-  if (isAdminCommand(command)) return adminMain(command, argv.slice(1), configEnv, process.cwd());
+  if (command === "issue-receiver-token") return issueReceiverToken(argv.slice(1), configEnv);
   if (command === "install-service") {
     return installServiceMain(argv.slice(1), configEnv, process.cwd());
   }
@@ -130,9 +129,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     for (const problem of running.dispatchProblems) {
       process.stderr.write(`beads-ui web: ${problem}\n`);
     }
-    process.stderr.write("beads-ui web: sign in with beads-ui-web login-link\n");
     if (values.open === true) {
-      openBrowser(new URL(running.auth.mintCode().path, running.url).href);
+      openBrowser(at);
     }
     const stop = () => {
       running.close().finally(() => process.exit(0));

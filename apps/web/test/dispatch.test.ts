@@ -14,7 +14,6 @@ import {
   runCli,
   SAME_ORIGIN_WRITE,
   send,
-  signIn,
 } from "./auth-env.ts";
 import { createStore, type TestStore } from "./store.ts";
 
@@ -24,7 +23,6 @@ const FAKE_UNBLOCK = fileURLToPath(new URL("./fixtures/fake-unblock.mjs", import
 let store: TestStore;
 let env: HostEnv;
 let server: RunningServer;
-let cookie: string;
 let heldDir: string;
 let clientDir: string;
 let tokens: Record<string, string>;
@@ -117,11 +115,11 @@ function config(extra = "") {
   });
 }
 
-const get = (path: string): Promise<Reply> => send(server, path, { headers: { cookie } });
+const get = (path: string): Promise<Reply> => send(server, path);
 const post = (path: string, body: unknown): Promise<Reply> =>
   send(server, path, {
     method: "POST",
-    headers: { ...SAME_ORIGIN_WRITE, cookie },
+    headers: SAME_ORIGIN_WRITE,
     body: JSON.stringify(body),
   });
 
@@ -166,7 +164,6 @@ beforeAll(async () => {
     tokens[host] = issued.stdout.trim();
   }
   server = await startServer({ repoRoot: store.dir, port: 0, clientDir, configEnv: env.configEnv });
-  cookie = await signIn(server);
 });
 
 afterAll(async () => {

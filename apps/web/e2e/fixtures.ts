@@ -1,23 +1,15 @@
 import { execFile } from "node:child_process";
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { currentTest } from "@sergeiwallace/frontend-test-harness";
 import { expect, test as harness } from "@sergeiwallace/frontend-test-harness/test";
-import { adminKey } from "../server/auth.ts";
 import { createStore, type TestStore } from "../test/store.ts";
-import {
-  BIN,
-  loginLink,
-  type Served,
-  type ServeOptions,
-  serve,
-  servedApp,
-} from "./harness/adapter.ts";
+import { BIN, type Served, type ServeOptions, serve, servedApp } from "./harness/adapter.ts";
 
-export { BIN, loginLink, type Served, type ServeOptions, serve };
+export { BIN, type Served, type ServeOptions, serve };
 
 const exec = promisify(execFile);
 
@@ -48,22 +40,6 @@ export function unbudgetedStore(store: TestStore): TestStore {
   };
 }
 
-/** Signs `page` in through a fresh link; the page lands on the Board. */
-export async function signIn(page: Page, served: Served): Promise<void> {
-  await page.goto(await unbudgeted(() => loginLink(served)));
-}
-
-/**
- * Gives `page` a session through a fresh link without opening a view: the page's request context
- * follows the link and keeps the cookie. A spec that starts on another view skips the Board read a
- * landing would start, which the server would go on running beside the view's own read.
- */
-export async function authorize(page: Page, served: Served): Promise<void> {
-  const link = await unbudgeted(() => loginLink(served));
-  const reply = await page.request.get(link, { maxRedirects: 0 });
-  expect(reply.status(), "the sign-in link's exchange").toBe(303);
-}
-
 export interface App {
   store: TestStore;
   served: Served;
@@ -73,7 +49,6 @@ export interface App {
 }
 
 const STATE = join("state", "beads-ui", "web");
-const SESSIONS_FILE = join(STATE, "browser-sessions.json");
 const RESTORED = [join("beads-ui", "beads-ui.toml"), join(STATE, "writes.jsonl")];
 const restorable = (path: string) =>
   RESTORED.includes(path) || path === "home" || path.startsWith(`home${sep}`);
@@ -180,28 +155,6 @@ async function quiet(served: Served): Promise<boolean> {
   return false;
 }
 
-async function admin(configHome: string) {
-  const secret = await readFile(join(configHome, STATE, "browser-secret"), "utf8");
-  return { authorization: `Bearer ${adminKey(secret)}` };
-}
-
-async function sessionIds(served: Served, configHome: string): Promise<string[]> {
-  const listed = await fetch(new URL("api/admin/v1/sessions", served.url), {
-    headers: await admin(configHome),
-  });
-  if (listed.status !== 200) throw new Error(`the sessions read answered ${listed.status}`);
-  return ((await listed.json()) as { sessions: { id: string }[] }).sessions.map(({ id }) => id);
-}
-
-async function endSessions(served: Served, configHome: string): Promise<void> {
-  const headers = await admin(configHome);
-  for (const id of await sessionIds(served, configHome)) {
-    const path = `api/admin/v1/sessions/${encodeURIComponent(id)}/revoke`;
-    const ended = await fetch(new URL(path, served.url), { method: "POST", headers });
-    if (ended.status !== 204) throw new Error(`revoking a session answered ${ended.status}`);
-  }
-}
-
 interface WorkerApp {
   store: TestStore;
   served: Served;
@@ -230,21 +183,20 @@ async function retire(app: WorkerApp): Promise<void> {
   }
 }
 
-const configChanges = async (app: WorkerApp) =>
-  (await changed(app.configImage, app.configHome)).filter((path) => path !== SESSIONS_FILE);
-
 async function reset(app: WorkerApp): Promise<boolean> {
   try {
     if (!alive(app.served) || !(await quiet(app.served))) return false;
-    await endSessions(app.served, app.configHome);
-    const configPaths = await configChanges(app);
+    const configPaths = await changed(app.configImage, app.configHome);
     if (!configPaths.every(restorable)) return false;
     await restore(app.configImage, app.configHome, configPaths);
     await restore(app.storeImage, app.store.dir, await changed(app.storeImage, app.store.dir));
     if (!(await quiet(app.served))) return false;
-    const late = [...(await configChanges(app)), ...(await changed(app.storeImage, app.store.dir))];
+    const late = [
+      ...(await changed(app.configImage, app.configHome)),
+      ...(await changed(app.storeImage, app.store.dir)),
+    ];
     if (late.length > 0) return false;
-    return (await sessionIds(app.served, app.configHome)).length === 0 && alive(app.served);
+    return alive(app.served);
   } catch {
     return false;
   }
@@ -274,12 +226,10 @@ class WorkerServer {
 export const test = harness.extend<
   {
     configHome: string;
-    /** A served store, not signed in. */
     served: Served & { store: TestStore; configHome: string };
-    /** A served store with the page signed in. */
+    /** A served store with the Board open. */
     app: App;
-    /** A served store whose page holds a session and has opened no view yet. */
-    signedIn: App;
+    unopened: App;
   },
   { workerServer: WorkerServer }
 >({
@@ -304,11 +254,10 @@ export const test = harness.extend<
     await use(Object.assign(served, { store: unbudgetedStore(store), configHome }));
   },
   app: async ({ served, page }, use) => {
-    await signIn(page, served);
+    await page.goto(served.url);
     await use({ store: served.store, served, url: served.url, configHome: served.configHome });
   },
-  signedIn: async ({ served, page }, use) => {
-    await authorize(page, served);
+  unopened: async ({ served }, use) => {
     await use({ store: served.store, served, url: served.url, configHome: served.configHome });
   },
 });

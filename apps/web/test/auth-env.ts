@@ -18,7 +18,6 @@ export const AUTH_DEFAULTS: Readonly<Record<string, string | string[]>> = {
   hosts: ["127.0.0.1", "localhost"],
   origins: ["http://127.0.0.1:4810"],
   dispatch_identities: ["owner@example.com"],
-  browser_secret: "state:browser-secret",
   receiver_token: "state:receiver-tokens.json",
   mcp_token: "state:mcp-token",
   configured_user: "owner",
@@ -154,28 +153,6 @@ export const SAME_ORIGIN_WRITE = {
   "x-beads-ui": "1",
   "sec-fetch-site": "same-origin",
 };
-
-/** The `name=value` of a reply's session cookie, from its Set-Cookie. */
-export function sessionCookie(reply: Reply): string | undefined {
-  const raw = reply.headers["set-cookie"];
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  return first?.split(";")[0];
-}
-
-/** Exchanges `path` (a sign-in link's path) and returns the session cookie it sets. */
-export async function exchange(server: RunningServer, path: string): Promise<Reply> {
-  return send(server, path, { headers: { "sec-fetch-site": "none" } });
-}
-
-/** Signs in through a code the server mints, and returns the `Cookie` header value. */
-export async function signIn(server: RunningServer): Promise<string> {
-  const reply = await exchange(server, server.auth.mintCode().path);
-  const cookie = sessionCookie(reply);
-  if (reply.status !== 303 || cookie === undefined) {
-    throw new Error(`sign-in failed: ${reply.status} ${reply.text}`);
-  }
-  return cookie;
-}
 
 /** Runs the beads-ui-web command with `args` in `cwd` and the host env; never throws on exit. */
 export async function runCli(

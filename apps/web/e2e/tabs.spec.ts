@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { createStore } from "../test/store.ts";
-import { card, expect, loginLink, serve, test } from "./fixtures.ts";
+import { card, expect, serve, test } from "./fixtures.ts";
 
 const POLL_INTERVAL_MS = 10_000;
 /** How long one poll may take on a loaded host: the heads, then the moved store's board read. */
@@ -99,9 +99,7 @@ test.describe("the app as an app-portal member", () => {
         const path = new URL(request.url()).pathname;
         if (!path.startsWith("/beads/") && path !== "/favicon.ico") outside.push(path);
       });
-      const link = await loginLink(served);
-      expect(new URL(link).pathname.startsWith("/beads/api/auth/")).toBe(true);
-      await page.goto(link);
+      await page.goto(root);
       await expect(card(page, id)).toBeVisible();
       await page.goto(new URL("backlog", root).href);
       await expect(page.locator(`tr[data-row-id="${id}"]`)).toBeVisible();

@@ -18,7 +18,7 @@ test.describe("the Backlog", () => {
   });
 
   test("should write a row's priority and status with guarded writes", async ({
-    signedIn: app,
+    unopened: app,
     page,
   }) => {
     const id = await app.store.create("Edit in place", { priority: 3 });

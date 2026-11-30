@@ -27,7 +27,6 @@ allow_repos = ["my-repo", "my-org/my-other-repo"]   # the repositories this host
 hosts = ["127.0.0.1", "localhost"]            # Host values accepted
 origins = ["http://127.0.0.1:4810"]           # where your browser opens the app
 dispatch_identities = ["you@example.com"]     # tailnet logins that may dispatch
-browser_secret = "state:browser-secret"
 receiver_token = "state:receiver-tokens.json"
 mcp_token = "state:mcp-token"
 configured_user = "you"
@@ -52,8 +51,8 @@ line names the entry; name the owner or the path instead.
 
 A `state:` value names a file in the server's state directory,
 `$XDG_STATE_HOME/beads-ui/web/` (or `~/.local/state/beads-ui/web/`). The first start generates
-the browser secret, the MCP token and an empty receiver token map there, each mode 0600; nothing
-is written into a repository.
+the host admin secret in `.admin-key`, the MCP token and an empty receiver token map there, each
+mode 0600.
 
 The dispatch signing key is generated too. When the `state:` file `signing_key` names does not
 exist at server start, the server writes a new Ed25519 PKCS #8 PEM there, created with mode
@@ -87,40 +86,18 @@ such as `beads-ui web: my-repo, my-org/my-other-repo at http://127.0.0.1:4810/`.
 name from any directory, link it once from the checkout with `npm link --workspace apps/web`, then
 run `beads-ui-web`.
 
-Then sign in. On the same host, while the server runs:
-
-```sh
-beads-ui-web login-link
-```
-
-It prints a link; open it in your browser for the Board. The link works once, for five minutes,
-and the server trades it for a session cookie (HttpOnly, SameSite=Strict), so the browser's
-address bar and storage never hold a token. A session ends 12 hours after sign-in, or after 2
-hours with no request; Sign out, in the account menu at the right of the top bar, ends it at
-once. Run `login-link` with
-`--port <n>` for a server on another port, and with `--origin <url>` when your browser reaches the
-server at another address than the first `[auth] origins` entry (through a port forward, say).
-
-Browser sessions survive a restart on the same port. The server atomically replaces
-`browser-sessions.json` (mode `0600`) in its state directory. The file keys sessions by the
-SHA-256 hash of each cookie ID and records activity at most once a minute per session, so after a
-restart up to a minute of recent activity can be missing. If the file is unreadable or corrupt,
-the server logs a warning and starts with no browser sessions.
+Open the address it prints in your browser to reach the Board.
 
 | Flag | What it does |
 |---|---|
 | `--port <n>` | Serves on port `n`; `0` picks a free port. The default is 4810, or `[web] port` |
-| `--open` | Signs this host's browser in and opens the Board |
+| `--open` | Opens the Board in this host's browser |
 | `--help` | Prints the usage |
 
-The host's own commands, each run on the server's host as its user:
+Run the receiver token command on the server's host as its user:
 
 | Command | What it does |
 |---|---|
-| `beads-ui-web login-link [--port <n>] [--origin <url>]` | Prints a one-time sign-in link |
-| `beads-ui-web sessions [--port <n>]` | Lists the browser sessions: id, sign-in time, last request, tailnet identity |
-| `beads-ui-web revoke-session <id> [--port <n>]` | Ends that one session |
-| `beads-ui-web rotate-secret` | Replaces the browser secret, which ends every session |
 | `beads-ui-web issue-receiver-token <host>` | Issues `<host>`'s receiver token, printed once; it replaces any earlier one |
 
 The first run, and the first run after a change to the client's sources, builds the client
@@ -128,10 +105,10 @@ before it serves. Measured on a 16-core host at a load average near 50 (2026-11-
 current build the Board showed its cards 5.0 seconds after the command started; with a rebuild,
 9.8 seconds. The end-to-end suite holds the Board to 10 seconds (`apps/web/e2e/run.spec.ts`).
 
-The server binds `127.0.0.1` unless `[web] host` names another address. It refuses to start,
-naming the key, when any `[auth]` key is missing, empty or malformed, or a credential file is
-unreadable or not mode 0600, on loopback too. To reach it from another machine, forward the port
-over SSH or your own tunnel. Ctrl+C stops it.
+The server defaults to `127.0.0.1` and refuses a non-loopback `[web] host` setting. It also
+refuses to start if required `[auth]` values are missing or invalid, or a credential file is
+unreadable or has permissions other than 0600. For remote access, use
+[tailnet-only Tailscale Serve](web-access.md). Ctrl+C stops the server.
 
 A store whose repository is not on `[hosts] allow_repos` stays closed: the server runs no `bd`
 command against it, and the health line counts it without naming it. When no store is open, or
@@ -190,8 +167,7 @@ beads-ui-web install-service --enable [--port <n>]
 After writing the unit and reloading, it runs `systemctl --user enable --now beads-ui-web.service`,
 and when the service was already running it also runs `systemctl --user restart
 beads-ui-web.service`, so a re-run picks up the new unit and code. It then polls
-`http://127.0.0.1:<port>/healthz` (the probe that needs no credential; `/api/health` takes a
-browser session) until it answers 200, and prints the unit path and the answer. When the probe has
+`http://127.0.0.1:<port>/healthz` until it answers 200, and prints the unit path and the answer. When the probe has
 not answered 200 within `[web] service_probe_timeout_seconds` (60 unless set), polling every
 `[web] service_probe_interval_seconds` (1 unless set), it exits 1 and prints the last probe error
 and the `journalctl` command; the unit stays enabled, so a fix and a restart recover it. Both
@@ -235,9 +211,8 @@ fallback while its stream is down.
   which a 1470 px window reaches at 200% zoom, the sidebar is a panel the toggle opens over the
   page, and choosing a view closes it.
 - The top bar stays one row at every width and zoom level. It holds the sidebar toggle, the store
-  picker, the live-updates notice, Commands, the time of the last read and the account menu, where
-  Sign out is. Labels give way to icons as the bar narrows, and what still does not fit moves into
-  the More menu at the bar's right.
+  picker, the live-updates notice, Commands and the time of the last read. Labels give way to icons
+  as the bar narrows, and controls that still do not fit move into the More menu.
 - With no store chosen, the Board and the Backlog show every open store's issues, and each card
   and row names its repository. The store picker in the app bar narrows the view to one store,
   and the choice is in the URL (`?store=my-repo`), so a narrowed view can be shared or reloaded.
@@ -360,7 +335,7 @@ range is named on stderr and the default is used.
 ```toml
 [web]
 port = 4810            # --port overrides it
-host = "127.0.0.1"     # beyond loopback only with a valid [auth] table
+host = "127.0.0.1"     # loopback only
 base_path = "/beads"   # the path the app is mounted under, such as behind app-portal; "/" unset
 bd_queue_wait_seconds = 60  # how long a bd call waits for its store's earlier calls; read at each call
 bd_call_timeout_seconds = 10  # how long one bd call may run before it answers a timeout; read at each call
@@ -497,16 +472,16 @@ already stripped, as `tailscale serve` sends it, is served the same. Every reply
 shell and the API `Cache-Control: no-store`; an error body is `{ "error": { "kind", "message",
 "source", "exitCode" } }`, where `source` names what failed, such as `bd list`.
 
-Every request must carry a Host on `[auth] hosts`, and each route takes one credential, chosen by
-its path, and refuses any other route's:
+Every request must carry a Host on `[auth] hosts`. Protected routes require the credential for
+their path:
 
 | Path | Credential |
 |---|---|
 | `/api/receiver/v1/...` | `Authorization: Bearer <the receiving host's token>`; every refusal is an empty 404 |
 | `/api/mcp/v1/...` | `Authorization: Bearer <the MCP token>`; the MCP server's task reads and writes, drafts and dispatches ([mcp-app-install.md](mcp-app-install.md)) |
-| `/api/admin/v1/...` | The host's admin key, derived from the browser secret; the host commands above use it |
+| `/api/admin/v1/...` | The host's admin key, derived from the state directory's `.admin-key` file |
 | `/healthz` | None; it answers only whether the server is healthy |
-| everything else, the app's pages included | The browser session cookie |
+| everything else, the app's pages included | None; loopback or tailnet access and the Host allowlist govern browser access |
 
 A browser write (any method but GET and HEAD) also needs the `X-Beads-UI` header and
 `Sec-Fetch-Site: same-origin`; with no `Sec-Fetch-Site`, its `Origin` must equal an
@@ -522,10 +497,8 @@ with a 400, and a request naming a store that is not open with a 404.
 |---|---|
 | `GET /api/board[?store=]` | Every open store's statuses and issues, or one store's, each issue with its `repository`; `reads` gives each store's issue count or its error, and the call-time settings follow. Only when every store failed is the reply itself the failure |
 | `GET /api/health` | Whether the allowlist reads, which stores are open, and how many stores and rows it hid, never naming them |
-| `GET /api/events` | The browser's Server-Sent Events stream, on the session cookie: `change` (`{ "stores", "asOf" }`, the stores whose head moved) and `stale` (`{ "since", "message", "retryInMs" }`) |
+| `GET /api/events` | The browser's Server-Sent Events stream: `change` (`{ "stores", "asOf" }`, the stores whose head moved) and `stale` (`{ "since", "message", "retryInMs" }`) |
 | `GET /healthz` | No credential: 200 `{"status":"ok"}` while the allowlist reads, a store is open and the change feed, while a page is open, reads every head; else 503 `{"status":"unavailable"}` |
-| `GET /api/auth/v1/exchange?code=` | Trades a one-time code for the session cookie, then redirects to the Board |
-| `POST /api/auth/v1/logout` | Ends the session on the server and clears its cookie |
 | `GET /api/issues/:id?store=` | One issue, its comments and its `repository` |
 | `POST /api/issues/:id/status?store=` | `{ "to", "shown" }`: the guarded status write; 409 on exit 13. On a leased task with `[queue] url` set, 202 with `"via": "queue"`, or the queue's 409 |
 | `POST /api/issues/:id/priority?store=` | `{ "priority", "shown" }`: priority, guarded by the shown status |
@@ -557,7 +530,6 @@ volume:
 ```sh
 docker compose up --build -d                                    # a new, empty store
 BEADS_UI_REPO=https://example.com/you/repo.git docker compose up --build -d   # or clone one
-docker compose exec web beads-ui-web login-link                 # open the link it prints
 ```
 
 On its first start an empty volume gets the clone of `BEADS_UI_REPO` when set, else a new
@@ -593,17 +565,16 @@ pointer drags run at 1280 px and the touch Move to menu at 390 px. The app shell
 (`apps/web/e2e/shell.spec.ts`) opens its own browser windows instead: a 1470 by 956 laptop window
 at 100%, 200% and 400% zoom, 1280 and 1920 px desktops, a 390 px phone and 1280 px at 500% zoom
 (256 px), and checks at each that the top bar is one row, that Commands works from the bar or the
-More menu, that Sign out is in the account menu and that the sidebar collapses and expands; a
-keyboard test checks the bar's focus order, its names and Escape. Each Playwright worker starts
+More menu and that the sidebar collapses and expands. A keyboard test checks the bar's focus
+order and control names. Each Playwright worker starts
 one server on a temporary store made with `bd init`. Before each test it waits until the server
-runs no `bd` call, ends every browser session, puts the store, the config file, the write log and
+runs no `bd` call, puts the store, the config file, the write log and
 the server's HOME back as they were after the start, then waits again and checks that nothing
-changed meanwhile, so a test sees no other test's issues, config or sessions. A test that leaves
+changed meanwhile, so a test sees no other test's issues or config. A test that leaves
 the server stopped or busy, or leaves any other server state behind (a dispatch, a draft, an
-owner handoff), gets the next test a fresh server (`apps/web/e2e/fixtures.ts`). Memory the server
-keeps outside those files, such as an unused sign-in link, outlives a test; no test can reach
-another test's. The Vitest suites under `apps/web/test/` start the server in the test process, one per
-file or per test as each suite needs. Their stores come from one store the run makes with `bd init`
+owner handoff), gets the next test a fresh server (`apps/web/e2e/fixtures.ts`). The Vitest suites
+under `apps/web/test/` start the server in the test process, one per file or per test as each suite
+needs. Their stores come from one store the run makes with `bd init`
 and copies for each suite, renamed to the suite's prefix; when that image, or the copy, differs
 from what the image held when it was made, the store is made with `bd init` instead (`apps/web/test/store.ts`, its global setup in
 `apps/web/test/global-setup.ts`). Every command a suite or spec starts for a store or a served host

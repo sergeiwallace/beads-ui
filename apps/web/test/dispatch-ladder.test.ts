@@ -13,7 +13,6 @@ import {
   runCli,
   SAME_ORIGIN_WRITE,
   send,
-  signIn,
 } from "./auth-env.ts";
 import { createStore, type TestStore } from "./store.ts";
 
@@ -25,7 +24,6 @@ const HOST = "host-b";
 let store: TestStore;
 let env: HostEnv;
 let server: RunningServer;
-let cookie: string;
 let tools: string;
 let heldDir: string;
 let token: string;
@@ -109,11 +107,11 @@ async function calls(name: string): Promise<Call[]> {
 }
 const flag = (call: Call | undefined, name: string) => call?.args[call.args.indexOf(name) + 1];
 
-const get = (path: string): Promise<Reply> => send(server, path, { headers: { cookie } });
+const get = (path: string): Promise<Reply> => send(server, path);
 const post = (path: string, body: unknown): Promise<Reply> =>
   send(server, path, {
     method: "POST",
-    headers: { ...SAME_ORIGIN_WRITE, cookie },
+    headers: SAME_ORIGIN_WRITE,
     body: JSON.stringify(body),
   });
 const receiver = (path: string, body?: unknown) =>
@@ -190,7 +188,6 @@ beforeAll(async () => {
     configEnv: env.configEnv,
     sweepMs: 200,
   });
-  cookie = await signIn(server);
 });
 
 beforeEach(async () => {

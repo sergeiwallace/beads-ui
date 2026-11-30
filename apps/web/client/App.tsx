@@ -66,12 +66,10 @@ import {
   type IssueRef,
   type StoredIssue,
   type StoreRead,
-  signOut,
 } from "./api.ts";
 import { base } from "./base.ts";
 import { ReviewPage, shortcutCommand, TaskComposer, TaskHandoff, useKeymap } from "./review.tsx";
 import {
-  AccountMenu,
   AppSidebar,
   type BarAction,
   CommandsButton,
@@ -1030,11 +1028,6 @@ export function App() {
           )}
           {staleText !== undefined && <StaleNotice text={staleText} />}
           <OverflowActions actions={barActions} />
-          <AccountMenu
-            onSignOut={() => {
-              void signOut().finally(() => window.location.reload());
-            }}
-          />
         </header>
         {board.errorLine !== undefined && (
           <p className="app-error" role="alert">

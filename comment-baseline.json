@@ -2,7 +2,6 @@
   ".github/FUNDING.yml": 1,
   "apps/terminal/server/companion-lifecycle.ts": 1,
   "apps/web/e2e/detail.spec.ts": 1,
-  "apps/web/server/admin-cli.ts": 1,
   "apps/web/server/dispatch-store/local.ts": 1,
   "apps/web/server/dispatch.ts": 1,
   "apps/web/server/held-detail.ts": 1,

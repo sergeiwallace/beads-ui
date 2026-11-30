@@ -1,6 +1,6 @@
 import type { FaultInjector, Page, RunningApp } from "@sergeiwallace/frontend-test-harness";
 import { failingBd, type LockedBd, lockedBd, slowBd } from "../../test/store.ts";
-import { type BeadsCtx, hostCommand, restartWith, sessionLabels, stopServer } from "./adapter.ts";
+import { type BeadsCtx, restartWith, stopServer } from "./adapter.ts";
 
 const beads = (app: RunningApp) => app as RunningApp<BeadsCtx>;
 
@@ -49,15 +49,6 @@ export const beadsUiFaults: readonly FaultInjector[] = [
     async inject(app) {
       const start = await stopServer(beads(app));
       return start;
-    },
-  },
-  {
-    id: "session-expiry",
-    async inject(app) {
-      for (const label of sessionLabels(beads(app))) {
-        await hostCommand(beads(app), ["revoke-session", "--label", label]).catch(() => undefined);
-      }
-      return async () => undefined;
     },
   },
   {

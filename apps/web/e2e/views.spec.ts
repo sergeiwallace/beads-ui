@@ -291,7 +291,7 @@ test.describe("the Queue view", () => {
   });
 
   test("should encode a filter in the URL and show the same list when that URL is opened", async ({
-    signedIn: app,
+    unopened: app,
     page,
   }) => {
     const repo = basename(app.store.dir);

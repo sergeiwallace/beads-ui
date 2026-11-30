@@ -1128,9 +1128,7 @@ async function statusRoute(request: ApiRequest, context: ApiContext): Promise<Ap
 async function deliverNowRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
   const id = request.params.id ?? "";
   const by =
-    request.caller.kind === "browser"
-      ? (request.caller.identity ?? "the signed-in user")
-      : "the user";
+    request.caller.kind === "browser" ? (request.caller.identity ?? "the web user") : "the user";
   const done = await context.ladder.deliverNow(id, by);
   if (!done.ok)
     return failure({ kind: "not-held", source: "dispatch ladder", message: done.reason });

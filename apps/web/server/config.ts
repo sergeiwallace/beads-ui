@@ -16,14 +16,14 @@ import {
 import { DEFAULT_QUEUE_WAIT_SECONDS } from "./bd-queue.ts";
 import { DEFAULT_BD_CALL_TIMEOUT_SECONDS } from "./bd-timeout.ts";
 
-/** The address the server binds unless `[web] host` names another, which needs `[auth]`. */
+/** The default loopback address. */
 export const LOOPBACK = "127.0.0.1";
 export const DEFAULT_PORT = 4810;
 export const DEFAULT_PROBE_TIMEOUT_SECONDS = 60;
 export const DEFAULT_PROBE_INTERVAL_SECONDS = 1;
 
 export interface WebConfig extends BeadsUiConfig {
-  /** `[web] host`, when the file sets one; beyond loopback only with a valid `[auth]` table. */
+  /** `[web] host`, when the file sets one; only loopback addresses are accepted. */
   host?: string;
   /** `[web] port`, when the file sets one. */
   port?: number;
@@ -256,6 +256,5 @@ export function resolveHandoff(text: string | undefined): {
   return { receivers: [...receivers] as string[], problems };
 }
 
-/** Whether `host` is a loopback address: anything else needs the whole `[auth]` table. */
 export const isLoopback = (host: string): boolean =>
   host === LOOPBACK || host === "localhost" || host === "::1";

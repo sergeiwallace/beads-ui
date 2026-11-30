@@ -6,7 +6,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
 import {
   type AppAdapter,
   type AppSurface,
@@ -16,7 +15,6 @@ import {
   journeyRegistry,
   type RunningApp,
   type SeedHandle,
-  type Session,
   type Target,
   templateOnce,
   UnsupportedShape,
@@ -184,27 +182,6 @@ export async function serve(
   return served;
 }
 
-/**
- * The sign-in link the documented host command prints, `beads-ui-web login-link`, for the
- * origin the browser opens the server on; with a label, the session it opens carries it.
- */
-export async function loginLink(served: Served, label?: string): Promise<string> {
-  const { stdout } = await exec(
-    process.execPath,
-    [
-      BIN,
-      "login-link",
-      "--port",
-      String(served.port),
-      "--origin",
-      new URL(served.url).origin,
-      ...(label === undefined ? [] : ["--label", label]),
-    ],
-    { cwd: served.cwd, env: served.env, encoding: "utf8", timeout: 30_000 },
-  );
-  return stdout.trim();
-}
-
 /** The adapter's handles on one app: a served worktree server, or a live deployment. */
 export interface BeadsCtx {
   served?: Served;
@@ -212,9 +189,7 @@ export interface BeadsCtx {
   /** Spec-supplied serve options, kept so a reseed restarts the server the same way. */
   options?: ServeOptions;
   queue?: Server;
-  live?: { origin: string; env: NodeJS.ProcessEnv; port?: number };
-  labels: number;
-  sessionLabels: string[];
+  live?: { origin: string };
 }
 
 const redact = (text: string) => defaultRedact(text);
@@ -226,11 +201,8 @@ const outputSince = (served: Served | undefined, from: number) => {
 };
 
 /** A served server as the harness's app; its log starts at `from`, a count `logged()` gave. */
-export function servedApp(
-  ctx: Omit<BeadsCtx, "labels" | "sessionLabels"> & { served: Served },
-  from = 0,
-): RunningApp<BeadsCtx> {
-  const full: BeadsCtx = { ...ctx, labels: 0, sessionLabels: [] };
+export function servedApp(ctx: BeadsCtx & { served: Served }, from = 0): RunningApp<BeadsCtx> {
+  const full: BeadsCtx = { ...ctx };
   return {
     url: new URL(ctx.served.url),
     ctx: full,
@@ -404,35 +376,6 @@ async function specTitles(): Promise<string[]> {
   return titles;
 }
 
-const labelFor = (app: RunningApp<BeadsCtx>) => {
-  app.ctx.labels += 1;
-  return `fth-${runId().slice(-4)}-${process.pid}-${app.ctx.labels}`.replace(
-    /[^A-Za-z0-9._-]/g,
-    "-",
-  );
-};
-
-/** Runs `beads-ui-web <args>` as the host's own command, for the served or live server. */
-export async function hostCommand(app: RunningApp<BeadsCtx>, args: string[]): Promise<string> {
-  const { served, live } = app.ctx;
-  if (served !== undefined) {
-    const { stdout } = await exec(process.execPath, [BIN, ...args, "--port", String(served.port)], {
-      cwd: served.cwd,
-      env: served.env,
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    return stdout;
-  }
-  if (live === undefined) throw new Error("the app has neither a served server nor a live target");
-  const { stdout } = await exec(
-    process.execPath,
-    [BIN, ...args, ...(live.port === undefined ? [] : ["--port", String(live.port)])],
-    { env: live.env, encoding: "utf8", timeout: 30_000 },
-  );
-  return stdout;
-}
-
 async function restart(
   app: RunningApp<BeadsCtx>,
   dir: string,
@@ -471,33 +414,13 @@ export async function stopServer(app: RunningApp<BeadsCtx>): Promise<() => Promi
   return () => restart(app, served.cwd);
 }
 
-/** The labels of every session this app signed in, newest last. */
-export const sessionLabels = (app: RunningApp<BeadsCtx>): string[] => app.ctx.sessionLabels;
-
-/**
- * The beads-ui adapter: boots `beads-ui-web --port 0` in a fresh store with private config, state
- * and HOME (as e2e/fixtures.ts always has), seeds a shape from a once-per-run template store, signs
- * in through a labelled `login-link`, and signs out with `revoke-session --label`.
- */
 export const beadsUiAdapter: AppAdapter<BeadsCtx> = {
   name: "beads-ui",
   async boot(target: Target, bootEnv) {
     if (target.kind === "live") {
-      const origin = new URL(target.origin);
-      const loopback =
-        origin.protocol === "http:" && ["127.0.0.1", "localhost"].includes(origin.hostname);
-      const ctx: BeadsCtx = {
-        live: {
-          origin: target.origin,
-          env: { ...process.env, ...bootEnv.env },
-          ...(loopback && origin.port !== "" ? { port: Number(origin.port) } : {}),
-        },
-        labels: 0,
-        sessionLabels: [],
-      };
       return {
         url: new URL(target.basePath.replace(/^\/?/, ""), `${target.origin.replace(/\/+$/, "")}/`),
-        ctx,
+        ctx: { live: { origin: target.origin } },
         serverLog: () => "",
         stop: async () => undefined,
       };
@@ -570,26 +493,15 @@ export const beadsUiAdapter: AppAdapter<BeadsCtx> = {
     return { marker: mark, records };
   },
   async signInUrl(app) {
-    const label = labelFor(app);
-    app.ctx.sessionLabels.push(label);
-    const origin =
-      app.ctx.served === undefined
-        ? (app.ctx.live?.origin ?? "")
-        : new URL(app.ctx.served.url).origin;
-    const url = (
-      await hostCommand(app, ["login-link", "--label", label, "--origin", origin])
-    ).trim();
-    return { url, session: { label, createdAt: new Date().toISOString() } };
+    return { url: app.url.href, session: { label: "direct", createdAt: new Date().toISOString() } };
   },
-  async signIn(app, page: Page): Promise<Session> {
+  async signIn(app, page) {
     const { url, session } = await beadsUiAdapter.signInUrl(app);
     await page.goto(url);
-    await page.getByRole("button", { name: "Account" }).waitFor();
+    await page.getByRole("button", { name: "Toggle Sidebar" }).waitFor();
     return session;
   },
-  async signOut(app, session) {
-    await hostCommand(app, ["revoke-session", "--label", session.label]);
-  },
+  signOut: async () => undefined,
   dataPolicy: (target) => ({ synthetic: target.kind === "worktree", uploadAllowed: false }),
   async proveSynthetic(app) {
     if (app.ctx.served === undefined) {
@@ -641,11 +553,6 @@ export const beadsUiAdapter: AppAdapter<BeadsCtx> = {
         evidence: ["server/routes.ts ROUTES"],
       });
     }
-    surfaces.push({
-      id: "mutation:POST /api/auth/v1/logout",
-      kinds: ["mutation"],
-      evidence: ["server/auth.ts"],
-    });
     for (const state of DECLARED_STATES) {
       surfaces.push({ id: state.id, kinds: [state.kind], evidence: [`screens/${state.screen}`] });
     }
@@ -659,7 +566,6 @@ export const beadsUiAdapter: AppAdapter<BeadsCtx> = {
     for (const fault of [
       "feed-drop",
       "server-restart",
-      "session-expiry",
       "slow-backend",
       "failing-backend",
       "serialised-backend",

@@ -19,23 +19,15 @@ const REQUIRED = [
   "queue",
   "issue-detail",
   "held",
-  "signed-out",
-  "sign-in-link-fresh",
-  "sign-in-link-used",
-  "sign-in-link-expired",
 ];
 
 /** The request a screen's data arrives by: its API read, or for a server page the page itself. */
 const HELD: Readonly<Record<string, string>> = {
   ...VIEW_READS,
   ...DETAIL_READS,
-  "signed-out": "**/",
-  "sign-in-link-fresh": "**/api/auth/v1/exchange*",
-  "sign-in-link-used": "**/api/auth/v1/exchange*",
-  "sign-in-link-expired": "**/api/auth/v1/exchange*",
 };
 
-test("should hold one screen for each of the eight views, issue detail, the held item, the signed-out page and the sign-in link states", () => {
+test("should hold one screen for each of the eight views, issue detail and the held item", () => {
   const ids = screens.all().map((screen) => screen.id);
   expect(ids).toEqual(expect.arrayContaining(REQUIRED));
 });
@@ -62,7 +54,6 @@ for (const id of REQUIRED) {
       if (screen.open !== undefined) {
         await screen.open(page, { app, seed, signIn: () => fth.signIn(page) });
       } else {
-        await fth.signIn(page);
         await page.goto(new URL(screen.route(undefined).replace(/^\//, ""), app.url).toString());
       }
     })();

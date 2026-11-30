@@ -11,14 +11,12 @@ import {
   runCli,
   SAME_ORIGIN_WRITE,
   send,
-  signIn,
 } from "./auth-env.ts";
 import { createStore, type TestStore } from "./store.ts";
 
 let store: TestStore;
 let env: HostEnv;
 let server: RunningServer;
-let cookie: string;
 let mcpToken: string;
 let receiverToken: string;
 let counter = 0;
@@ -81,7 +79,6 @@ beforeAll(async () => {
     clientDir,
     configEnv: env.configEnv,
   });
-  cookie = await signIn(server);
   mcpToken = (await readFile(join(env.stateDir, "mcp-token"), "utf8")).trim();
 });
 
@@ -165,7 +162,7 @@ describe("a draft (W4)", () => {
     expect(drafted.status).toBe(201);
     await server.ladder.idle();
     expect(await listed(owner)).toEqual([]);
-    const waiting = (await send(server, "/api/drafts", { headers: { cookie } })).json() as {
+    const waiting = (await send(server, "/api/drafts")).json() as {
       drafts: { id: string; text: string }[];
     };
     expect(waiting.drafts.find((draft) => draft.id === draftId)?.text).toBe("Wait");
@@ -173,7 +170,7 @@ describe("a draft (W4)", () => {
     const confirm = () =>
       send(server, `/api/drafts/${draftId}/confirm`, {
         method: "POST",
-        headers: { ...SAME_ORIGIN_WRITE, cookie },
+        headers: SAME_ORIGIN_WRITE,
         body: "{}",
       });
     const first = await confirm();
@@ -182,7 +179,7 @@ describe("a draft (W4)", () => {
     const second = await confirm();
     expect(second.status).toBe(409);
     expect(await listed(owner)).toHaveLength(1);
-    const after = (await send(server, "/api/drafts", { headers: { cookie } })).json() as {
+    const after = (await send(server, "/api/drafts")).json() as {
       drafts: { id: string }[];
     };
     expect(after.drafts.map((draft) => draft.id)).not.toContain(draftId);
