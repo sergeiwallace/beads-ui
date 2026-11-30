@@ -17,6 +17,7 @@ import {
   SWEEP_MS,
 } from "./dispatch-service.ts";
 import { HeadsFeed } from "./heads-feed.ts";
+import { HEALTH_PATH } from "./portal.ts";
 import { createStoreRegistry } from "./registry.ts";
 import { type ApiContext, type Route, readStoreBoard, type StoreBoard } from "./routes.ts";
 
@@ -30,6 +31,8 @@ export interface StartOptions {
   /** 0 picks a free port. */
   port: number;
   clientDir: string;
+  build?: string;
+  candidate?: boolean;
   /** Where the user's `beads-ui.toml`, the server's state directory and the store inventory are looked for. */
   configEnv: ConfigEnv;
   /** The environment bd runs with; the server's own when unset. */
@@ -132,10 +135,11 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
   const allowlist = (name?: string) => readAllowlist(options.configEnv, name);
   let dispatches: DispatchService;
   try {
+    const choice = await readStoreChoice(options.configEnv);
     dispatches = new DispatchService({
       env: options.configEnv,
       stateDir: settings.stateDir,
-      store: await openStore(await readStoreChoice(options.configEnv), settings.stateDir),
+      store: await openStore(options.candidate ? { kind: "local" } : choice, settings.stateDir),
       allowlist,
       stores,
       clock,
@@ -150,6 +154,10 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
 
   let app: App | undefined;
   const server = createServer((request, response) => {
+    if (options.candidate && (request.method !== "GET" || request.url !== HEALTH_PATH)) {
+      response.writeHead(404).end();
+      return;
+    }
     if (app === undefined) {
       response.writeHead(503).end();
       return;
@@ -184,7 +192,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     configEnv: options.configEnv,
     clock,
   });
-  void ladder.resume();
+  if (!options.candidate) void ladder.resume();
   const context: ApiContext = {
     repoRoot: options.repoRoot,
     stores,
@@ -199,6 +207,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
   };
   const started = createApp({
     clientDir: options.clientDir,
+    ...(options.build === undefined ? {} : { build: options.build }),
     auth: new AuthLayer(settings, clock),
     ...(options.routes === undefined ? {} : { routes: options.routes }),
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
@@ -208,14 +217,15 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
   app = started;
   feed.start();
   let sweeping: Promise<unknown> = Promise.resolve();
-  const sweep = setInterval(() => {
-    sweeping = sweeping
-      .then(() => dispatches.sweep())
-      .then(() => releaseFollowUps(context))
-      .then(() => ladder.sweep())
-      .catch(() => undefined);
-  }, options.sweepMs ?? SWEEP_MS);
-  sweep.unref();
+  const sweep = options.candidate
+    ? undefined
+    : setInterval(() => {
+        sweeping = sweeping
+          .then(() => dispatches.sweep())
+          .then(() => releaseFollowUps(context))
+          .then(() => ladder.sweep())
+          .catch(() => undefined);
+      }, options.sweepMs ?? SWEEP_MS).unref();
   return {
     url: `http://${urlHost(host)}:${port}/`,
     port,

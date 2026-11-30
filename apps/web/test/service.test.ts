@@ -47,6 +47,12 @@ async function install(
 }
 
 const SHOW = "--user show -p Transient -p ActiveState beads-ui-web.service\n";
+const TIMER = "--user enable --now beads-ui-web-update.timer\n";
+const UNITS = [
+  "beads-ui-web-update.service",
+  "beads-ui-web-update.timer",
+  "beads-ui-web.service",
+] as const;
 
 const unitFile = () => join(configHome, "systemd", "user", "beads-ui-web.service");
 
@@ -90,7 +96,11 @@ describe("beads-ui-web install-service", () => {
     expect(result.stdout).toContain(
       "start it with: systemctl --user enable --now beads-ui-web.service",
     );
-    expect(await readFile(calls, "utf8")).toBe(`--user daemon-reload\n${SHOW}`);
+    expect(await readFile(calls, "utf8")).toBe(`--user daemon-reload\n${TIMER}${SHOW}`);
+    const update = await readFile(join(dirname(unitFile()), UNITS[0]), "utf8");
+    expect(update).toContain(`ExecStart=${process.execPath} ${BIN} update --port 4999\n`);
+    const timer = await readFile(join(dirname(unitFile()), UNITS[1]), "utf8");
+    expect(timer).toContain("OnCalendar=*:0/5\nAccuracySec=1s\nPersistent=true\n");
   });
 
   it("should rewrite the one unit and reload again when run a second time, never adding another", async () => {
@@ -98,10 +108,10 @@ describe("beads-ui-web install-service", () => {
     const again = await install(["--port", "5001"]);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain(`rewrote ${unitFile()}:`);
-    expect(await readdir(dirname(unitFile()))).toEqual(["beads-ui-web.service"]);
+    expect((await readdir(dirname(unitFile()))).sort()).toEqual(UNITS);
     expect(await readFile(unitFile(), "utf8")).toContain("--port 5001\n");
     expect(await readFile(calls, "utf8")).toBe(
-      `--user daemon-reload\n${SHOW}--user daemon-reload\n${SHOW}`,
+      `--user daemon-reload\n${TIMER}${SHOW}--user daemon-reload\n${TIMER}${SHOW}`,
     );
     const same = await install(["--port", "5001"]);
     expect(same.stdout).toContain(`kept ${unitFile()}:`);
@@ -168,7 +178,7 @@ describe("beads-ui-web install-service --enable", () => {
     const result = await install(["--enable", "--port", String(port)]);
     expect(result.code).toBe(0);
     expect(await readFile(calls, "utf8")).toBe(
-      `${SHOW}--user daemon-reload\n--user enable --now beads-ui-web.service\n`,
+      `${SHOW}--user daemon-reload\n${TIMER}--user enable --now beads-ui-web.service\n`,
     );
     expect(await readFile(unitFile(), "utf8")).toContain(`--port ${port}\n`);
     expect(health.hits).toBeGreaterThan(0);
@@ -235,7 +245,7 @@ describe("beads-ui-web install-service --enable", () => {
     );
     expect(result.stderr).toContain("warning: a transient unit named beads-ui-web.service is live");
     expect(result.stderr).toContain("stop it with: systemctl --user stop beads-ui-web.service\n");
-    expect(await readFile(calls, "utf8")).toBe(`--user daemon-reload\n${SHOW}`);
+    expect(await readFile(calls, "utf8")).toBe(`--user daemon-reload\n${TIMER}${SHOW}`);
   });
 
   it("should read the probe timeout and interval from beads-ui.toml at the call", async () => {
@@ -285,10 +295,10 @@ describe("beads-ui-web install-service --enable", () => {
     expect(again.code).toBe(0);
     expect(again.stdout).toContain(`kept ${unitFile()}:`);
     expect(await readFile(calls, "utf8")).toBe(
-      `${SHOW}--user daemon-reload\n--user enable --now beads-ui-web.service\n--user restart beads-ui-web.service\n`,
+      `${SHOW}--user daemon-reload\n${TIMER}--user enable --now beads-ui-web.service\n--user restart beads-ui-web.service\n`,
     );
     expect(health.hits).toBeGreaterThan(hitsBefore);
     expect(again.stdout).toContain(`restarted beads-ui-web.service from ${unitFile()}`);
-    expect(await readdir(dirname(unitFile()))).toEqual(["beads-ui-web.service"]);
+    expect((await readdir(dirname(unitFile()))).sort()).toEqual(UNITS);
   });
 });
