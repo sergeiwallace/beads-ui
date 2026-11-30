@@ -80,6 +80,18 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
   ],
   ["review.spec.ts", "should show the recommended option in the queue and send option feedback"],
   ["review.spec.ts", "should send general feedback when none of the options fit"],
+  [
+    "responsive-board.spec.ts",
+    "should shrink tracks to 13rem, then scroll the board within the page",
+  ],
+  [
+    "responsive-board.spec.ts",
+    "should keep long card fields readable and keep focus when the column shrinks",
+  ],
+  [
+    "responsive-board.spec.ts",
+    "should keep additional status lanes in order and handle zero statuses",
+  ],
   ["review.spec.ts", "should answer a held decision with one key after the undo window"],
   ["review.spec.ts", "should cancel a one-key answer on Escape and write nothing"],
   [

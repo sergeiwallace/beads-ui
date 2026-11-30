@@ -76,11 +76,11 @@ for (const view of ["Board", "Sprint Board"] as const) {
 
   test(`should fit five equal ${view} columns with 12px gaps at 1440px`, async ({
     page,
-    signedIn,
+    unopened: app,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await seedBoard(page);
-    await page.goto(new URL(path, signedIn.url).href);
+    await page.goto(new URL(path, app.url).href);
     await expect(lanes(page)).toHaveCount(5);
 
     const layout = await geometry(lanes(page));
@@ -94,12 +94,12 @@ for (const view of ["Board", "Sprint Board"] as const) {
 
   test(`should move a ${view} card without dragging in the 320px stack`, async ({
     page,
-    signedIn,
+    unopened: app,
     isMobile,
   }) => {
-    const id = await signedIn.store.create("Move in the compact board");
+    const id = await app.store.create("Move in the compact board");
     await page.setViewportSize({ width: 320, height: 820 });
-    await page.goto(new URL(path, signedIn.url).href);
+    await page.goto(new URL(path, app.url).href);
     const move = card(page, id).getByRole("button", { name: `Move ${id} to` });
     await expect(move).toBeVisible();
     const layout = await geometry(lanes(page));
@@ -115,17 +115,17 @@ for (const view of ["Board", "Sprint Board"] as const) {
     if (isMobile) await destination.tap();
     else await destination.press("Enter");
     expect((await write).status()).toBe(200);
-    expect((await signedIn.store.show(id)).status).toBe("in_progress");
+    expect((await app.store.show(id)).status).toBe("in_progress");
   });
 }
 
 test("should shrink tracks to 13rem, then scroll the board within the page", async ({
   page,
-  signedIn,
+  unopened: app,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBoard(page);
-  await page.goto(signedIn.url);
+  await page.goto(app.url);
   await expect(lanes(page)).toHaveCount(5);
   const roomy = await geometry(lanes(page));
   await page.setViewportSize({ width: 1380, height: 900 });
@@ -151,12 +151,12 @@ test("should shrink tracks to 13rem, then scroll the board within the page", asy
 
 test("should keep long card fields readable and keep focus when the column shrinks", async ({
   page,
-  signedIn,
+  unopened: app,
   isMobile,
 }) => {
   await page.setViewportSize({ width: isMobile ? 720 : 1650, height: 900 });
   await seedBoard(page, 5, true);
-  await page.goto(signedIn.url);
+  await page.goto(app.url);
   const title = page.getByRole("link", { name: longTitle, exact: true }).first();
   const issue = title.locator("..");
   const priority = issue.getByRole("combobox", { name: "Priority of test-1" });
@@ -198,11 +198,11 @@ test("should keep long card fields readable and keep focus when the column shrin
 
 test("should keep additional status lanes in order and handle zero statuses", async ({
   page,
-  signedIn,
+  unopened: app,
 }) => {
   await page.setViewportSize({ width: 720, height: 900 });
   await seedBoard(page, 6);
-  await page.goto(signedIn.url);
+  await page.goto(app.url);
   await expect(lanes(page)).toHaveCount(6);
   expect(
     await lanes(page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-status"))),
