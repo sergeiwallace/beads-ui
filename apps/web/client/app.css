@@ -6,6 +6,10 @@ body {
   font-family: var(--bu-font);
 }
 
+.app-main {
+  min-inline-size: 0;
+}
+
 .app-store {
   font-weight: 600;
 }

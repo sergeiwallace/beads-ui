@@ -61,7 +61,9 @@ describe("Board", () => {
   it("should draw one column per bd status in core's order, each holding its cards", () => {
     renderBoard([issue("t-1", "open"), issue("t-2", "blocked"), issue("t-3", "closed")]);
 
-    const columns = screen.getAllByRole("region");
+    const columns = within(screen.getByRole("region", { name: "Board columns" })).getAllByRole(
+      "region",
+    );
     expect(columns.map((column) => column.getAttribute("data-status"))).toEqual([
       "open",
       "in_progress",

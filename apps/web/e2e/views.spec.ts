@@ -31,6 +31,12 @@ const queueRead = async (page: Page) => {
 
 const press = (target: Locator, touch: boolean) => (touch ? target.tap() : target.click());
 
+async function showCardActions(issue: Locator, touch: boolean) {
+  await expect(issue).toBeVisible();
+  const details = issue.getByRole("button", { name: "Card details and actions" });
+  if (await details.isVisible()) await press(details, touch);
+}
+
 const labelsOf = async (app: { store: { bd(...args: string[]): Promise<string> } }, id: string) =>
   (JSON.parse(await app.store.bd("show", id, "--json")) as [{ labels?: string[] }])[0].labels ?? [];
 
@@ -133,10 +139,15 @@ test.describe("the Sprint view", () => {
 });
 
 test.describe("inline edits", () => {
-  test("should write a card's priority in place and show the new value", async ({ app, page }) => {
+  test("should write a card's priority in place and show the new value", async ({
+    app,
+    page,
+    isMobile,
+  }) => {
     const id = await app.store.create("Edited on its card", { priority: 2 });
     await page.goto(app.url);
 
+    await showCardActions(card(page, id), isMobile);
     const picker = card(page, id).getByRole("combobox", { name: `Priority of ${id}` });
     const write = written(page, id, "priority");
     await picker.selectOption("0");
@@ -149,9 +160,11 @@ test.describe("inline edits", () => {
   test("should roll back to the stored value and name the field when the write is a conflict", async ({
     app,
     page,
+    isMobile,
   }) => {
     const id = await app.store.create("Changed elsewhere", { priority: 2 });
     await page.goto(app.url);
+    await showCardActions(card(page, id), isMobile);
     const picker = card(page, id).getByRole("combobox", { name: `Priority of ${id}` });
     await expect(picker).toHaveValue("2");
     await app.store.bd("update", id, "--status", "in_progress");
@@ -178,6 +191,7 @@ test.describe("inline edits", () => {
     const id = await app.store.create("Needs an owner");
     await page.goto(app.url);
 
+    await showCardActions(card(page, id), isMobile);
     await press(card(page, id).getByRole("button", { name: /Owner of .*: none/ }), isMobile);
     await expect(page.getByText("From the store's assignees")).toBeVisible();
     const write = sent(page, id, "owner");
