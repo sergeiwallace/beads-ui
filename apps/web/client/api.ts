@@ -279,7 +279,10 @@ export const dispatchApi = {
   deliverNow: (id: string) =>
     post<{ id: string; released: true }>(`dispatch/${encodeURIComponent(id)}/deliver-now`, {}),
   answer: (
-    body: { item: string } & ({ choices: { decision: string; key: string }[] } | { text: string }),
+    body: { item: string } & (
+      | { choices: { decision: string; key: string; feedback?: string }[] }
+      | { text: string }
+    ),
   ) => post<Written & { answer: string }>("dispatch/answer", body),
   unblock: (body: { repo: string; task: string; resolution: string; followUp?: string }) =>
     post<UnblockResult>("dispatch/unblock", body),

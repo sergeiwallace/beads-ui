@@ -741,10 +741,13 @@ export async function promptTask(
 
 /** The exact bytes a control-chosen answer records (D-3): each decision's letter, then the statement. */
 export function controlAnswer(
-  choices: readonly { decision: string; key: string; label: string }[],
+  choices: readonly { decision: string; key: string; label: string; feedback?: string }[],
 ): string {
   const lines = choices.map((choice) => `${choice.decision}: (${choice.key}) ${choice.label}`);
-  return `${lines.join("\n")}\n\n${CONTROL_STATEMENT}\n`;
+  const feedback = choices.flatMap(({ decision, feedback }) =>
+    feedback === undefined ? [] : [`${decision} feedback:\n${feedback}`],
+  );
+  return `${[lines.join("\n"), CONTROL_STATEMENT, ...feedback].join("\n\n")}\n`;
 }
 
 interface OptionDecision {
@@ -807,16 +810,25 @@ async function answerRoute(request: ApiRequest, context: ApiContext): Promise<Ap
     const settings = await readDispatchSettings(context);
     const decisions = await decisionsOf(settings, path);
     if (typeof decisions === "string") return refused(decisions, HELD_OPTIONS_SOURCE);
-    const chosen: { decision: string; key: string; label: string }[] = [];
+    const chosen: { decision: string; key: string; label: string; feedback?: string }[] = [];
     for (const decision of decisions) {
       const pick = rawChoices.find(
         (choice) => isObject(choice) && choice.decision === decision.id,
-      ) as { key?: unknown } | undefined;
+      ) as { key?: unknown; feedback?: unknown } | undefined;
       const option = decision.options.find((one) => one.key === pick?.key);
       if (option === undefined) {
         return invalid(`${decision.id} has no chosen option of its own`);
       }
-      chosen.push({ decision: decision.id, key: option.key, label: option.label });
+      if (pick?.feedback !== undefined && typeof pick.feedback !== "string") {
+        return invalid(`${decision.id} feedback must be text`);
+      }
+      const feedback = pick?.feedback?.trim();
+      chosen.push({
+        decision: decision.id,
+        key: option.key,
+        label: option.label,
+        ...(feedback ? { feedback } : {}),
+      });
     }
     if (chosen.length !== rawChoices.length) {
       return invalid("`choices` names a decision this item does not hold");

@@ -141,6 +141,52 @@ const reviewTest = test.extend<{ review: ReviewApp }>({
 
 reviewTest.describe("the Review view", () => {
   reviewTest(
+    "should show the recommended option in the queue and send option feedback",
+    async ({ review: { page } }) => {
+      const back = page.getByRole("button", { name: /Back to the list/ });
+      if (await back.isVisible()) await back.click();
+      const row = page.getByRole("region", { name: "Answer", exact: true }).getByRole("listitem");
+      await expect(row.getByText(/Recommended: .*Name the option/)).toBeVisible({ timeout: 4_000 });
+      await row
+        .getByRole("button", { name: /How an answer is recorded/ })
+        .first()
+        .click();
+      await page.getByRole("radio", { name: /Fill the composer/ }).click();
+      const feedback = page.getByLabel("Feedback for D-3 (optional)");
+      await page.keyboard.press("Tab");
+      await expect(feedback).toBeFocused();
+      await page.keyboard.type("Keep a visible record of the original option.");
+      const sent = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/dispatch/answer",
+      );
+      await page.getByRole("button", { name: "Send choices" }).click();
+      const response = await sent;
+      expect(response.status()).toBe(201);
+      const { answer } = (await response.json()) as { answer: string };
+      expect(answer).toContain("D-3: (b) Fill the composer and require Send");
+      expect(answer).toContain("Keep a visible record of the original option.");
+    },
+  );
+
+  reviewTest(
+    "should send general feedback when none of the options fit",
+    async ({ review: { page } }) => {
+      await page.getByRole("button", { name: "Write general feedback" }).click({ timeout: 4_000 });
+      await expect(page.getByLabel("General feedback")).toBeFocused();
+      await page.keyboard.type("Please propose a staged rollout as a third option.");
+      const sent = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/dispatch/answer",
+      );
+      await page.getByRole("button", { name: "Send feedback" }).click();
+      const response = await sent;
+      expect(response.status()).toBe(201);
+      expect((await response.json()).answer).toBe(
+        "Please propose a staged rollout as a third option.",
+      );
+    },
+  );
+
+  reviewTest(
     "should answer a held decision with one key after the undo window",
     async ({ review }) => {
       const { page } = review;
