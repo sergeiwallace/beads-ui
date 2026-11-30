@@ -36,9 +36,7 @@ export interface StartOptions {
   bdEnv?: NodeJS.ProcessEnv;
   /** The route table; ROUTES unless a later layer or a test adds routes. */
   routes?: readonly Route[];
-  /** Milliseconds since the epoch, for sign-in codes and sessions; the system clock by default. */
   clock?: () => number;
-  /** How often an open event stream re-checks its session. */
   heartbeatMs?: number;
   /** How often due dispatches expire and the published files are rewritten; SWEEP_MS by default. */
   sweepMs?: number;
@@ -50,7 +48,6 @@ export interface RunningServer {
   url: string;
   port: number;
   server: Server;
-  auth: AuthLayer;
   /** The stores open at start, each named as the allowlist entry that opened it. */
   stores: string[];
   /** Why no store is open at start, or undefined while at least one is. */
@@ -85,7 +82,7 @@ const urlHost = (host: string) => (host.includes(":") ? `[${host}]` : host);
 
 /**
  * Starts the web app behind its authentication layer. The whole `[auth]` table must validate, on
- * loopback too; `[web] host` may name an address beyond loopback only then. It opens every store
+ * loopback too. It opens every store
  * on the host whose repository is on the host's allowlist, whatever directory it started in;
  * with none open it starts and says why, and an allowlisted start directory where bd finds no
  * store refuses the start.
@@ -93,16 +90,16 @@ const urlHost = (host: string) => (host.includes(":") ? `[${host}]` : host);
 export async function startServer(options: StartOptions): Promise<RunningServer> {
   const config = await readWebConfig(options.repoRoot, options.configEnv);
   const host = config.host ?? LOOPBACK;
+  if (!isLoopback(host)) {
+    throw new StartRefused(
+      `[web] host = ${JSON.stringify(host)} binds beyond loopback; only loopback is allowed`,
+    );
+  }
   let settings: AuthSettings;
   try {
     settings = await loadAuth(options.configEnv);
   } catch (error) {
     if (!(error instanceof AuthRefused)) throw error;
-    if (!isLoopback(host)) {
-      throw new StartRefused(
-        `[web] host = ${JSON.stringify(host)} binds beyond loopback, which needs the whole [auth] table: ${error.message}`,
-      );
-    }
     throw new StartRefused(error.message);
   }
 
@@ -172,12 +169,6 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     });
   });
   const { port } = server.address() as AddressInfo;
-  const auth = await AuthLayer.open({
-    settings,
-    port,
-    ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(config.basePath === undefined ? {} : { basePath: config.basePath }),
-  });
   const feed = new HeadsFeed<StoreBoard>({
     stores,
     read: readStoreBoard,
@@ -208,7 +199,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
   };
   const started = createApp({
     clientDir: options.clientDir,
-    auth,
+    auth: new AuthLayer(settings, clock),
     ...(options.routes === undefined ? {} : { routes: options.routes }),
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
     ...(config.basePath === undefined ? {} : { basePath: config.basePath }),
@@ -229,7 +220,6 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     url: `http://${urlHost(host)}:${port}/`,
     port,
     server,
-    auth,
     stores: reading.open.map((store) => store.repository),
     storeClosed: reading.closed,
     dispatches,
@@ -255,7 +245,6 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
         server.closeIdleConnections();
       });
       await started.settled();
-      await auth.close();
       await sweeping;
       await ladder.idle();
     },

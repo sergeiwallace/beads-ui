@@ -168,22 +168,6 @@ export const journeys: readonly Journey[] = [
       });
     },
   },
-  {
-    id: "sign-out",
-    goal: "Sign out from the account menu and land on the sign-in page",
-    screens: ["board", "signed-out"],
-    mutability: "mutating",
-    tags: ["smoke"],
-    async run({ go, step, page }) {
-      await go("board");
-      await step("press Sign out", async () => {
-        await page.getByRole("button", { name: "Account" }).click();
-        await page.getByRole("menuitem", { name: "Sign out" }).click();
-        await screens.get("signed-out").ready(page);
-      });
-    },
-  },
-
   fault(
     "feed-drop",
     "Lose the live feed and see the stale banner, then see it clear on reconnect",
@@ -231,34 +215,6 @@ export const journeys: readonly Journey[] = [
         notice: shown,
         spinnerAfterFault: await busy(page),
         recovered: back,
-      });
-    },
-  ),
-  fault(
-    "session-expiry",
-    "Lose the session with the palette open and see the expiry named",
-    "session-expiry",
-    async ({ go, step, page, inject, observe }) => {
-      await go("board");
-      await step("open the palette and type", async () => {
-        await page.keyboard.press("Control+k");
-        await page.getByRole("combobox", { name: "Type a command" }).fill("move");
-      });
-      await inject("session-expiry");
-      const reply = await moveFirstCard(page, 10_000).catch(() => undefined);
-      const shown = await notice(page);
-      observe({
-        fault: "session-expiry",
-        writes: {
-          intended: 0,
-          applied: reply?.ok() ? 1 : 0,
-          source: "status POST after the session ended",
-        },
-        notice: shown,
-        spinnerAfterFault: await busy(page),
-        recovered:
-          (await page.getByRole("heading", { name: "Sign in to beads-ui" }).count()) > 0 ||
-          shown !== undefined,
       });
     },
   ),

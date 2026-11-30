@@ -7,7 +7,7 @@ import {
   shQuote,
   storeHost,
 } from "../test/host-stores.ts";
-import { card, expect, loginLink, type Served, serve, test } from "./fixtures.ts";
+import { card, expect, type Served, serve, test } from "./fixtures.ts";
 
 let host: StoreHost;
 let served: Served | undefined;
@@ -54,7 +54,7 @@ test("should show every open store's cards naming their repository, and narrow t
     { prefix: "gamma", dir: gamma.dir },
   ]);
   const server = await serveStores(alpha, ["alpha", "beta"]);
-  await page.goto(await loginLink(server));
+  await page.goto(server.url);
 
   await expect(card(page, `alpha:${a}`).locator(".bu-repo")).toHaveText("alpha");
   await expect(card(page, `beta:${b}`).locator(".bu-repo")).toHaveText("beta");
@@ -101,7 +101,7 @@ test("should keep showing the other stores and name the one that cannot be read"
   );
   try {
     const server = await serveStores(alpha, ["alpha", "beta"], { PATH: failing.env.PATH });
-    await page.goto(await loginLink(server));
+    await page.goto(server.url);
 
     await expect(card(page, `alpha:${a}`)).toBeVisible();
     const failed = page.locator('[data-failed-store="beta"]');
@@ -126,7 +126,7 @@ test("should keep two issues with one id apart and write each to its own store",
   ]);
   await host.inventory([{ prefix: "dup", dir: right.dir }]);
   const server = await serveStores(left, ["left", "right"]);
-  await page.goto(await loginLink(server));
+  await page.goto(server.url);
 
   await expect(card(page, "left:dup-1")).toContainText("The left one");
   await expect(card(page, "right:dup-1")).toContainText("The right one");

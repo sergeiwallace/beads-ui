@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { repoStore, type StoreHost, storeHost } from "../test/host-stores.ts";
-import { expect, loginLink, type Served, serve, test } from "./fixtures.ts";
+import { expect, type Served, serve, test } from "./fixtures.ts";
 
 interface Cell {
   name: string;
@@ -55,7 +55,7 @@ async function open(browser: Browser, cell: Cell): Promise<Page> {
     Object.assign(globalThis, { [flag]: true });
   }, BASE_UI_ANIMATIONS_OFF);
   const page = await context.newPage();
-  await page.goto(await loginLink(served));
+  await page.goto(served.url);
   await expect(page.locator(".app-main li.bu-card")).toHaveCount(1);
   return page;
 }
@@ -146,14 +146,6 @@ for (const cell of CELLS) {
       await page.keyboard.press("Escape");
       await expect(palette).toBeHidden();
 
-      const account = bar.getByRole("button", { name: "Account" });
-      await account.click();
-      const menu = page.getByRole("menu");
-      await expect.soft(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(menu).toBeHidden();
-      await expect.soft(account, "Escape returns focus to the account trigger").toBeFocused();
-
       const toggle = bar.getByRole("button", { name: "Toggle Sidebar" });
       const views = page.getByRole("navigation", { name: "Views" });
       const board = views.getByRole("link", { name: "Board", exact: true });
@@ -177,12 +169,6 @@ for (const cell of CELLS) {
         await expect.poll(async () => (await boxOf(board)).width).toBe(wide.width);
       }
       await expectOneRow(page);
-
-      if (cell === CELLS[0]) {
-        await page.getByRole("button", { name: "Account" }).click();
-        await page.getByRole("menuitem", { name: "Sign out" }).click();
-        await expect(page.getByRole("heading", { name: "Sign in to beads-ui" })).toBeVisible();
-      }
     } finally {
       await page.context().close();
     }
@@ -229,7 +215,7 @@ test("should name every bar control and reach the bar and its menus from the key
     }
 
     const order: string[] = [];
-    for (let step = 0; step < 30 && !order.includes("Account"); step += 1) {
+    for (let step = 0; step < 30 && !order.some((name) => name.startsWith("Commands")); step += 1) {
       await page.keyboard.press("Tab");
       order.push(
         await page.evaluate(() => {
@@ -246,13 +232,6 @@ test("should name every bar control and reach the bar and its menus from the key
     expect(inBar.findIndex((name) => name.startsWith("Commands"))).toBeGreaterThan(
       inBar.indexOf("Store"),
     );
-    expect(inBar.at(-1)).toBe("Account");
-
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(bar.getByRole("button", { name: "Account" })).toBeFocused();
   } finally {
     await page.context().close();
   }

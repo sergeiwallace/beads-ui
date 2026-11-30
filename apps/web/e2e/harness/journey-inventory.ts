@@ -10,16 +10,9 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
     "analytics.spec.ts",
     "should show cost and tokens for an issue closed with a session id where an export is configured",
   ],
-  [
-    "auth.spec.ts",
-    "should open the Board from the one-time link and leave no token in the URL or in browser storage",
-  ],
-  ["auth.spec.ts", "should refuse the link a second time and set no cookie"],
-  ["auth.spec.ts", "should show the sign-in page, and no Board, without a session"],
-  ["auth.spec.ts", "should open on the session cookie alone, with no token in its URL"],
+  ["auth.spec.ts", "should open the Board and write from the same origin without a cookie"],
+  ["auth.spec.ts", "should open the event stream without cookies or URL credentials"],
   ["auth.spec.ts", "should refuse a form post and a fetch from another origin, and write nothing"],
-  ["auth.spec.ts", "should revoke the session on the server and clear its cookie"],
-  ["auth.spec.ts", "should refuse a request with forged Tailscale identity headers and no session"],
   ["backlog.spec.ts", "should list open issues by priority, then rank, then age"],
   ["backlog.spec.ts", "should write a row's priority and status with guarded writes"],
   [
@@ -256,18 +249,6 @@ export const inventory: readonly JourneyInventoryRow[] = [
     "issues/:id",
   ]),
   row("route-held", "screen:held", ["route"], probe("capture"), ["held?path="]),
-  row("route-signed-out", "screen:signed-out", ["route"], journey("sign-out"), [
-    "the 401 sign-in page",
-  ]),
-  row("route-link-fresh", "screen:sign-in-link-fresh", ["route"], probe("capture"), [
-    "api/auth/v1/exchange",
-  ]),
-  row("route-link-used", "screen:sign-in-link-used", ["route"], probe("capture"), [
-    "api/auth/v1/exchange",
-  ]),
-  row("route-link-expired", "screen:sign-in-link-expired", ["route"], probe("capture"), [
-    "api/auth/v1/exchange",
-  ]),
   row("route-mcp-app", "screen:mcp-app", ["route"], probe("capture"), ["ui://beads-ui/board"]),
 
   row(
@@ -349,10 +330,6 @@ export const inventory: readonly JourneyInventoryRow[] = [
     probe("health"),
     ["drafts.spec.ts"],
   ),
-  row("mutation-logout", "mutation:POST /api/auth/v1/logout", ["mutation"], journey("sign-out"), [
-    "auth.ts logout",
-  ]),
-
   row(
     "keyboard-palette-chord",
     "keyboard:palette-chord",
@@ -387,7 +364,6 @@ export const inventory: readonly JourneyInventoryRow[] = [
   ...[
     "feed-drop",
     "server-restart",
-    "session-expiry",
     "slow-backend",
     "failing-backend",
     "serialised-backend",

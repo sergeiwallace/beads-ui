@@ -4,28 +4,13 @@ import { join } from "node:path";
 import type { RunningApp } from "@sergeiwallace/frontend-test-harness";
 import { exec } from "../test/exec.ts";
 import { createStore } from "../test/store.ts";
-import { expect, loginLink, serve, test, unbudgeted } from "./fixtures.ts";
-import { type BeadsCtx, BIN, beadsUiAdapter } from "./harness/adapter.ts";
+import { expect, serve, test, unbudgeted } from "./fixtures.ts";
+import { type BeadsCtx, beadsUiAdapter } from "./harness/adapter.ts";
 import { screens } from "./harness/screens/index.ts";
 
 test.beforeEach(({ isMobile }) => {
   test.skip(isMobile, "the adapter is exercised once, at 1280 px");
 });
-
-const sessionsOf = async (app: RunningApp<BeadsCtx>) => {
-  const served = app.ctx.served;
-  if (served === undefined) throw new Error("no served server");
-  const { stdout } = await exec(
-    process.execPath,
-    [BIN, "sessions", "--port", String(served.port)],
-    {
-      cwd: served.cwd,
-      env: served.env,
-      encoding: "utf8",
-    },
-  );
-  return stdout;
-};
 
 test("should boot beads-ui-web --port 0 with a private config, state and HOME and return the URL it printed", async ({
   fth,
@@ -58,68 +43,20 @@ test("should stop a server that does not answer SIGTERM within seconds, and seed
   expect(second?.output()).toContain(`at ${app.url.href}`);
 });
 
-test("should land the page signed in through a labelled beads-ui-web login-link", async ({
-  fth,
-  page,
-}) => {
-  const app = (await unbudgeted(() => fth.boot())) as RunningApp<BeadsCtx>;
-  const session = await unbudgeted(() => fth.signIn(page));
-  await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
-  await screens.get("board").ready(page);
-  expect(session.label).toMatch(/^fth-[A-Za-z0-9._-]+$/);
-  expect(await unbudgeted(() => sessionsOf(app))).toContain(`label ${session.label}`);
-});
-
-test("should refuse uploads on a live target and sign it out through revoke-session, sending no logout POST", async ({
-  fth,
-  page,
-}) => {
-  const local = (await unbudgeted(() => fth.boot())) as RunningApp<BeadsCtx>;
-  const served = local.ctx.served;
-  if (served === undefined) throw new Error("no served server");
+test("should open a live target directly and refuse uploads", async ({ fth, page }) => {
+  const app = await unbudgeted(() => fth.boot());
   const target = {
     kind: "live" as const,
-    origin: new URL(served.url).origin,
+    origin: app.url.origin,
     basePath: "/",
     host: "local",
   };
   expect(beadsUiAdapter.dataPolicy(target)).toEqual({ synthetic: false, uploadAllowed: false });
-  const live = await beadsUiAdapter.boot(target, {
-    runDir: "",
-    host: "local",
-    env: { ...served.env } as Record<string, string>,
-  });
-  const session = await unbudgeted(() => beadsUiAdapter.signIn(live, page));
-  const posts: string[] = [];
-  page.context().on("request", (request) => {
-    if (request.method() === "POST") posts.push(new URL(request.url()).pathname);
-  });
-  await unbudgeted(() => beadsUiAdapter.signOut(live, session));
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in to beads-ui" })).toBeVisible();
-  expect(posts.filter((path) => path.endsWith("/api/auth/v1/logout"))).toEqual([]);
-  expect(await unbudgeted(() => sessionsOf(local))).not.toContain(session.label);
-});
-
-test("should end only the run's own session when signOut runs with a second, unlabelled session open", async ({
-  fth,
-  page,
-  browser,
-}) => {
-  const app = (await unbudgeted(() => fth.boot())) as RunningApp<BeadsCtx>;
-  const served = app.ctx.served;
-  if (served === undefined) throw new Error("no served server");
-  const session = await unbudgeted(() => fth.signIn(page));
-  const other = await browser.newContext();
-  const second = await other.newPage();
-  await second.goto(await unbudgeted(() => loginLink(served)));
-  await expect(second.getByRole("button", { name: "Account" })).toBeVisible();
-  await unbudgeted(() => beadsUiAdapter.signOut(app, session));
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in to beads-ui" })).toBeVisible();
-  await second.reload();
-  await expect(second.getByRole("button", { name: "Account" })).toBeVisible();
-  await other.close();
+  const live = await beadsUiAdapter.boot(target, { runDir: "", host: "local", env: {} });
+  await unbudgeted(() => beadsUiAdapter.signIn(live, page));
+  expect(page.url()).toBe(live.url.href);
+  expect(await page.context().cookies()).toEqual([]);
+  await screens.get("board").ready(page);
 });
 
 test("should list every store the served config reads, each created by this run, and a store made outside the factory as not", async ({
@@ -142,7 +79,7 @@ test("should list every store the served config reads, each created by this run,
   try {
     const app = {
       url: new URL(served.url),
-      ctx: { served, configHome, labels: 0, sessionLabels: [] },
+      ctx: { served, configHome },
     } as unknown as RunningApp<BeadsCtx>;
     const proof = await beadsUiAdapter.proveSynthetic(app);
     const byId = new Map(proof.sources.map((source) => [source.id, source.createdByRun]));
@@ -156,12 +93,11 @@ test("should list every store the served config reads, each created by this run,
   }
 });
 
-test("should keep a seeded fake session cookie and sign-in token out of the server log it hands the harness", async ({
+test("should keep a seeded fake bearer token out of the server log it hands the harness", async ({
   fth,
 }) => {
-  const cookie = "beads_ui_session_4810=fthFakeCookieValue7d1e";
-  const token = "fthFakeSignInToken92ab";
-  const line = `GET /api/auth/v1/exchange?code=${token} cookie: ${cookie}`;
+  const token = "fthFakeBearerToken92ab";
+  const line = `GET /api/mcp/v1/whoami Authorization: Bearer ${token}`;
   const app = await unbudgeted(() =>
     beadsUiAdapter.boot(
       { kind: "worktree", cwd: "." },
@@ -180,7 +116,6 @@ test("should keep a seeded fake session cookie and sign-in token out of the serv
     const log = app.serverLog();
     expect(log).toContain("[redacted]");
     expect(log).not.toContain(token);
-    expect(log).not.toContain("fthFakeCookieValue7d1e");
   } finally {
     await app.stop();
   }

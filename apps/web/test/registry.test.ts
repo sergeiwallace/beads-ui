@@ -2,7 +2,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../server/server.ts";
-import { type HostEnv, hostConfig, hostEnv, SAME_ORIGIN_WRITE, send, signIn } from "./auth-env.ts";
+import { type HostEnv, hostConfig, hostEnv, SAME_ORIGIN_WRITE, send } from "./auth-env.ts";
 import {
   type RepoStore,
   repoStore,
@@ -46,7 +46,6 @@ const store = (name: string): RepoStore => {
 
 interface Started {
   server: RunningServer;
-  cookie: string;
 }
 
 async function start(
@@ -61,18 +60,18 @@ async function start(
     ...(options.bdEnv === undefined ? {} : { bdEnv: options.bdEnv }),
   });
   cleanup.push(server.close);
-  return { server, cookie: await signIn(server) };
+  return { server };
 }
 
-const get = async ({ server, cookie }: Started, path: string) => {
-  const reply = await send(server, path, { headers: { cookie } });
+const get = async ({ server }: Started, path: string) => {
+  const reply = await send(server, path);
   return { status: reply.status, text: reply.text, body: JSON.parse(reply.text) };
 };
 
-const post = async ({ server, cookie }: Started, path: string, body: unknown) => {
+const post = async ({ server }: Started, path: string, body: unknown) => {
   const reply = await send(server, path, {
     method: "POST",
-    headers: { ...SAME_ORIGIN_WRITE, cookie },
+    headers: SAME_ORIGIN_WRITE,
     body: JSON.stringify(body),
   });
   return { status: reply.status, body: JSON.parse(reply.text) };

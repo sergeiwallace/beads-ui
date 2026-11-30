@@ -3,14 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../server/server.ts";
-import { type HostEnv, hostConfig, hostEnv, repoName, signIn } from "./auth-env.ts";
+import { type HostEnv, hostConfig, hostEnv, repoName, send } from "./auth-env.ts";
 import { createStore, type TestStore } from "./store.ts";
 
 let store: TestStore;
 let host: HostEnv;
 let clientDir: string;
 let server: RunningServer;
-let cookie: string;
 
 beforeAll(async () => {
   store = await createStore("csp");
@@ -24,7 +23,6 @@ beforeAll(async () => {
     clientDir,
     configEnv: host.configEnv,
   });
-  cookie = await signIn(server);
 });
 
 afterAll(async () => {
@@ -48,7 +46,7 @@ describe("the Content Security Policy", () => {
   it.each(["/", "/backlog", "/api/health", "/api/nope"])(
     "should allow no inline script and require Trusted Types on %s",
     async (path) => {
-      const response = await fetch(new URL(path, server.url), { headers: { cookie } });
+      const response = await fetch(new URL(path, server.url));
       await response.arrayBuffer();
       const policy = directives(response.headers.get("content-security-policy") ?? "");
 
@@ -60,10 +58,9 @@ describe("the Content Security Policy", () => {
     },
   );
 
-  it("should be sent on the sign-in refusal too, before any session exists", async () => {
-    const response = await fetch(new URL("/", server.url));
-    await response.arrayBuffer();
-
-    expect(response.headers.get("content-security-policy")).toContain("script-src 'self'");
+  it("should be sent on a Host refusal", async () => {
+    const response = await send(server, "/", { headers: { host: "attacker.example" } });
+    expect(response.status).toBe(403);
+    expect(response.headers["content-security-policy"]).toContain("script-src 'self'");
   });
 });

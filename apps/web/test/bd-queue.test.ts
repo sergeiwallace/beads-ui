@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../server/server.ts";
-import { type HostEnv, hostConfig, hostEnv, repoName, signIn } from "./auth-env.ts";
+import { type HostEnv, hostConfig, hostEnv, repoName } from "./auth-env.ts";
 import { createStore, type LockedBd, lockedBd, type TestStore } from "./store.ts";
 
 let store: TestStore;
@@ -11,7 +11,6 @@ let host: HostEnv;
 let clientDir: string;
 let slow: LockedBd;
 let server: RunningServer | undefined;
-let cookie = "";
 
 const hosts = (extra?: string) =>
   hostConfig({ allowRepos: [repoName(store.dir)], ...(extra === undefined ? {} : { extra }) });
@@ -24,13 +23,11 @@ async function start() {
     configEnv: host.configEnv,
     bdEnv: slow.env,
   });
-  cookie = await signIn(server);
   return server;
 }
 
 async function board(on: RunningServer, signal?: AbortSignal) {
   const response = await fetch(new URL("/api/board", on.url), {
-    headers: { cookie },
     ...(signal === undefined ? {} : { signal }),
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };

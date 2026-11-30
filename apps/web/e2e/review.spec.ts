@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { createStore, type TestStore } from "../test/store.ts";
-import { authorize, expect, serve, test, unbudgeted, unbudgetedStore } from "./fixtures.ts";
+import { expect, serve, test, unbudgeted, unbudgetedStore } from "./fixtures.ts";
 
 const FAKE_HELD = fileURLToPath(new URL("../test/fixtures/fake-held.mjs", import.meta.url));
 
@@ -126,7 +126,6 @@ const reviewTest = test.extend<{ review: ReviewApp }>({
       });
       return { store, ids, queue, served };
     });
-    await authorize(page, served);
     const read = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/review",
     );

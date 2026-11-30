@@ -2,7 +2,7 @@
 title: "Beads UI Web Sign-in"
 category: design
 tags: [design]
-status: draft
+status: superseded
 source: "aido-stub"
 template_version: "design-1.0.0"
 delegation_provenance:
@@ -12,6 +12,8 @@ task: BU-ute
 ---
 
 # Beads UI Web Sign-in
+
+Superseded by the browser sign-in removal on 2026-11-30. The app opens directly through tailnet-only Tailscale Serve. See [Web access](../procedures/web-access.md).
 
 ## Founding Ask Coverage
 

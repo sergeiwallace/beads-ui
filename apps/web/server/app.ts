@@ -17,7 +17,6 @@ export interface AppOptions {
   /** The built client (`dist/client`); every path outside `/api/` is served from it. */
   clientDir: string;
   routes?: readonly Route[];
-  /** How often an open event stream re-checks its session; HEARTBEAT_MS unless a test sets it. */
   heartbeatMs?: number;
   /** The path the app is mounted under, `/beads/` behind app-portal; `/` by default. */
   basePath?: string;
@@ -197,14 +196,7 @@ export function createApp(options: AppOptions): App {
         response.end();
         return;
       }
-      const sessionId = options.auth.sessionIdOf(caller);
-      if (sessionId === undefined) {
-        sendJson(response, 401, { error: { kind: "unauthenticated", message: "not signed in" } });
-        return;
-      }
       await openEvents(response, {
-        auth: options.auth,
-        sessionId,
         heartbeatMs: options.heartbeatMs ?? HEARTBEAT_MS,
         open: streams,
         ...(options.context.feed === undefined ? {} : { feed: options.context.feed }),

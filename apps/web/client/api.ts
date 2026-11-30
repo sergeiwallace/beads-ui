@@ -176,11 +176,6 @@ const WRITE_HEADERS = { "content-type": "application/json", "x-beads-ui": "1" };
 const post = <T>(path: string, body: unknown): Promise<T> =>
   call<T>(path, { method: "POST", headers: WRITE_HEADERS, body: JSON.stringify(body) });
 
-/** Ends this browser's session on the server; the server clears its cookie. */
-export async function signOut(): Promise<void> {
-  await fetch(`${base}api/auth/v1/logout`, { method: "POST", headers: WRITE_HEADERS, body: "{}" });
-}
-
 const storeQuery = (repository: string | undefined) =>
   repository === undefined ? "" : `?store=${encodeURIComponent(repository)}`;
 

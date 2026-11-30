@@ -1,13 +1,11 @@
 import {
   ChartGantt,
   ChartLine,
-  CircleUser,
   Command,
   Ellipsis,
   Inbox,
   ListOrdered,
   ListTodo,
-  LogOut,
   type LucideIcon,
   SquareKanban,
   Timer,
@@ -20,8 +18,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -202,33 +198,5 @@ export function StaleNotice({ text }: { text: string }) {
       <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-(--bu-warning)" />
       <span className="sr-only @5xl/bar:not-sr-only @5xl/bar:truncate">{text}</span>
     </span>
-  );
-}
-
-export function AccountMenu({ onSignOut }: { onSignOut: () => void }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Account"
-            className="pointer-coarse:size-11"
-          />
-        }
-      >
-        <CircleUser aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-40">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Account</DropdownMenuLabel>
-          <DropdownMenuItem onClick={onSignOut}>
-            <LogOut aria-hidden="true" />
-            Sign out
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

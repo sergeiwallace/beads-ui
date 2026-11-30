@@ -5,14 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../server/server.ts";
-import {
-  type HostEnv,
-  hostConfig,
-  hostEnv,
-  repoName,
-  SAME_ORIGIN_WRITE,
-  signIn,
-} from "./auth-env.ts";
+import { type HostEnv, hostConfig, hostEnv, repoName, SAME_ORIGIN_WRITE } from "./auth-env.ts";
 import { type FakeQueue, startFakeQueue } from "./queue-fake.ts";
 import { createStore, failingBd, slowBd, type TestStore } from "./store.ts";
 
@@ -22,8 +15,6 @@ let clientDir: string;
 let server: RunningServer;
 let queue: FakeQueue;
 const cleanup: (() => Promise<void>)[] = [];
-/** Each started server's session cookie: every route needs one (web app design T-W0.1). */
-const cookies = new Map<RunningServer, string>();
 /** The work queue's repository the tests' leased tasks belong to, on the host's allowlist. */
 const QUEUE_REPO = "demo";
 
@@ -49,21 +40,18 @@ async function start(bdEnv?: NodeJS.ProcessEnv) {
     configEnv: host.configEnv,
     ...(bdEnv === undefined ? {} : { bdEnv }),
   });
-  cookies.set(started, await signIn(started));
   return started;
 }
 
 async function get(path: string, on: RunningServer = server) {
-  const response = await fetch(new URL(path, on.url), {
-    headers: { cookie: cookies.get(on) ?? "" },
-  });
+  const response = await fetch(new URL(path, on.url));
   return { status: response.status, body: await response.json() };
 }
 
 async function post(path: string, body: unknown) {
   const response = await fetch(new URL(path, server.url), {
     method: "POST",
-    headers: { ...SAME_ORIGIN_WRITE, cookie: cookies.get(server) ?? "" },
+    headers: SAME_ORIGIN_WRITE,
     body: JSON.stringify(body),
   });
   return { status: response.status, body: await response.json() };
@@ -280,7 +268,6 @@ describe("GET /api/analytics (T-3.3)", () => {
       bdEnv: slow.env,
     });
     cleanup.push(started.close);
-    cookies.set(started, await signIn(started));
 
     const reply = await get("/api/analytics?weeks=1", started);
 

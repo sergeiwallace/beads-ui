@@ -1,10 +1,6 @@
-import { execFile } from "node:child_process";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { type App, BIN, card, column, expect, test } from "./fixtures.ts";
-
-const exec = promisify(execFile);
+import { type App, card, column, expect, test } from "./fixtures.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -13,17 +9,6 @@ test.beforeEach(({ isMobile }) => {
 });
 
 const configFile = (app: App) => join(app.configHome, "beads-ui", "beads-ui.toml");
-
-const sessionLines = async (app: App) =>
-  (
-    await exec(process.execPath, [BIN, "sessions", "--port", String(app.served.port)], {
-      cwd: app.served.cwd,
-      env: app.served.env,
-      encoding: "utf8",
-    })
-  ).stdout
-    .split("\n")
-    .filter((line) => line.trim() !== "" && line !== "no browser sessions");
 
 const issuesOf = async (app: App) =>
   (JSON.parse((await app.store.bd("list", "--all", "--limit", "0", "--json")) || "[]") ?? []) as {
@@ -37,7 +22,7 @@ const stateFile = (app: App) =>
 
 let first: { pid: number | undefined; config: string; id: string } | undefined;
 
-test("should leave an issue, a config edit, a file in the store and a session behind it", async ({
+test("should leave an issue, a config edit and a file in the store behind it", async ({
   app,
   page,
 }) => {
@@ -47,11 +32,10 @@ test("should leave an issue, a config edit, a file in the store and a session be
   await writeFile(join(app.store.dir, "left-behind.txt"), "left\n");
   await page.goto(app.url);
   await expect(card(page, id)).toBeVisible();
-  expect(await sessionLines(app)).toHaveLength(1);
   first = { pid: app.served.child.pid, config, id };
 });
 
-test("should give the next test in the worker the same server with a clean store, the default config and only its own session", async ({
+test("should give the next test in the worker the same server with a clean store and the default config", async ({
   app,
   page,
   fth,
@@ -61,7 +45,6 @@ test("should give the next test in the worker the same server with a clean store
   expect(await issuesOf(app)).toEqual([]);
   expect(await readFile(configFile(app), "utf8")).toBe(first?.config);
   await expect(access(join(app.store.dir, "left-behind.txt"))).rejects.toThrow();
-  expect(await sessionLines(app)).toHaveLength(1);
   await page.goto(app.url);
   await expect(column(page, "open")).toBeVisible();
   await expect(card(page, first?.id ?? "")).toHaveCount(0);
