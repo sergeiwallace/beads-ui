@@ -1279,7 +1279,19 @@ export function App() {
               }
             />
           )}
-          {route.view === "review" && <ReviewPage />}
+          {route.view === "review" && (
+            <ReviewPage
+              issueHref={(entry) =>
+                entry.task === undefined
+                  ? undefined
+                  : hrefOf({
+                      view: "issue",
+                      id: entry.task,
+                      ...(entry.repo === undefined ? {} : { store: entry.repo }),
+                    })
+              }
+            />
+          )}
           {route.view === "issue" && detail?.payload !== undefined && (
             <>
               <TaskHandoff id={detail.payload.issue.id} repository={detail.payload.repository} />

@@ -24,3 +24,12 @@ body {
 .app-problem {
   color: var(--bu-warning);
 }
+
+.app-review-loading {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem;
+  border: 1px solid var(--bu-border);
+  border-radius: var(--bu-radius);
+  background: var(--bu-surface-card);
+}

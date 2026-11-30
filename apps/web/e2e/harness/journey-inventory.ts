@@ -68,6 +68,18 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
     "rank.spec.ts",
     "should write a key between the new neighbours and renumber no other card when a card is dragged within its column",
   ],
+  ["review-interactions.spec.ts", "should announce the first load and paginate a live-sized queue"],
+  ["review-interactions.spec.ts", "should sort and filter by priority, impact, and blocked state"],
+  [
+    "review-interactions.spec.ts",
+    "should reorder decisions and blockers and retain their manual order",
+  ],
+  [
+    "review-interactions.spec.ts",
+    "should use the keyboard to browse items and disclose held and Beads details",
+  ],
+  ["review.spec.ts", "should show the recommended option in the queue and send option feedback"],
+  ["review.spec.ts", "should send general feedback when none of the options fit"],
   ["review.spec.ts", "should answer a held decision with one key after the undo window"],
   ["review.spec.ts", "should cancel a one-key answer on Escape and write nothing"],
   [
