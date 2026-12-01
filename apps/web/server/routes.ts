@@ -6,10 +6,12 @@ import {
   type RandomSource,
   readRank,
   type Status,
+  startsAtOf,
 } from "@beads-ui/core";
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
 import type { Allowlist, AllowlistHealth } from "./allowlist.ts";
 import type { Caller } from "./auth.ts";
+import { CONCURRENT_STORES, inTurn } from "./concurrency.ts";
 import type { WebConfig } from "./config.ts";
 import { DISPATCH_ROUTES } from "./dispatch.ts";
 import type { DispatchLadder } from "./dispatch-ladder.ts";
@@ -46,7 +48,6 @@ export interface ApiContext {
   dispatches: DispatchService;
   /** How a written dispatch reaches its session (D-6, D-7, D-10). */
   ladder: DispatchLadder;
-  /** The change feed: a store's board read is kept until its Dolt head moves (D-13). */
   feed?: HeadsFeed<StoreBoard>;
   random: RandomSource;
   /** An ISO stamp for "as of". */
@@ -221,40 +222,59 @@ export async function storeOf(
 
 export const isStore = (value: OpenStore | ApiReply): value is OpenStore => "bd" in value;
 
-/** The stores read at once by the all-stores view; each store still runs one bd at a time. */
-const CONCURRENT_STORES = 4;
-
-async function inTurn<T>(tasks: readonly (() => Promise<T>)[], limit: number): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      const task = tasks[i];
-      if (task !== undefined) results[i] = await task();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
-  return results;
-}
-
 export type StoreBoard =
   | { repository: string; ok: true; statuses: Status[]; issues: Issue[] }
-  | { repository: string; ok: false; reply: ApiReply };
+  | { repository: string; ok: false; failedRead: "statuses" | "issues"; reply: ApiReply };
 
 export async function readStoreBoard(store: OpenStore): Promise<StoreBoard> {
   const statuses = await store.bd.statuses();
   if (statuses.kind !== "ok") {
-    return { repository: store.repository, ok: false, reply: bdFailure("bd statuses", statuses) };
+    return {
+      repository: store.repository,
+      ok: false,
+      failedRead: "statuses",
+      reply: bdFailure("bd statuses", statuses),
+    };
   }
   const issues = await store.bd.board();
   if (issues.kind !== "ok") {
-    return { repository: store.repository, ok: false, reply: bdFailure("bd list", issues) };
+    return {
+      repository: store.repository,
+      ok: false,
+      failedRead: "issues",
+      reply: bdFailure("bd list", issues),
+    };
   }
   return { repository: store.repository, ok: true, statuses: statuses.value, issues: issues.value };
 }
 
 const errorOf = (reply: ApiReply): ApiError => (reply.body as { error: ApiError }).error;
+
+function listIssue(issue: Issue): Issue {
+  const {
+    description: _description,
+    design: _design,
+    acceptanceCriteria: _acceptanceCriteria,
+    notes: _notes,
+    dependencies: _dependencies,
+    owner: _owner,
+    estimatedMinutes: _estimatedMinutes,
+    deferUntil: _deferUntil,
+    startedAt: _startedAt,
+    closedAt: _closedAt,
+    closedBySession: _closedBySession,
+    leaseExpiresAt: _leaseExpiresAt,
+    heartbeatAt: _heartbeatAt,
+    metadata,
+    ...row
+  } = issue;
+  const startsAt = startsAtOf(issue);
+  return {
+    ...row,
+    dependencies: [],
+    metadata: { [RANK_KEY]: metadata[RANK_KEY], "sprint.starts_at": startsAt },
+  };
+}
 
 /**
  * The Board's and the Backlog's read: the store `?store=` names, or every open store, each issue
@@ -263,6 +283,7 @@ const errorOf = (reply: ApiReply): ApiError => (reply.body as { error: ApiError 
  */
 async function boardRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
   const config = await context.config();
+  const list = request.query.get("view") === "list";
   const named = request.query.get(STORE_PARAM);
   const open = await context.stores.open();
   let stores = open;
@@ -272,7 +293,7 @@ async function boardRoute(request: ApiRequest, context: ApiContext): Promise<Api
     stores = [chosen];
   }
   const boards = await inTurn(
-    stores.map((store) => () => context.feed?.read(store) ?? readStoreBoard(store)),
+    stores.map((store) => () => context.feed?.read(store, list) ?? readStoreBoard(store)),
     CONCURRENT_STORES,
   );
   const reads = boards.map((board) =>
@@ -294,7 +315,9 @@ async function boardRoute(request: ApiRequest, context: ApiContext): Promise<Api
     for (const status of board.statuses) {
       if (!statuses.some((known) => known.name === status.name)) statuses.push(status);
     }
-    for (const issue of board.issues) issues.push({ ...issue, repository: board.repository });
+    for (const issue of board.issues) {
+      issues.push({ ...(list ? listIssue(issue) : issue), repository: board.repository });
+    }
   }
   const [one] = stores;
   return {

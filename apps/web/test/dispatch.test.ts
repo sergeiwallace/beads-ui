@@ -66,6 +66,7 @@ async function writeHeld(files: Record<string, string>) {
     await mkdir(join(heldDir, name, ".."), { recursive: true });
     await writeFile(join(heldDir, name), text);
   }
+  server?.feed.forget();
 }
 
 async function resetHeld() {

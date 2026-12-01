@@ -134,8 +134,12 @@ describe("the shell's headers", () => {
   });
 
   it("should send the same header set on an API reply and on /healthz", async () => {
-    for (const reply of [await get("/beads/api/board"), await send(server, "/healthz")]) {
-      expect(reply.headers["cache-control"]).toBe("no-store");
+    const replies = {
+      "private, no-cache": await get("/beads/api/board"),
+      "no-store": await send(server, "/healthz"),
+    };
+    for (const [cacheControl, reply] of Object.entries(replies)) {
+      expect(reply.headers["cache-control"]).toBe(cacheControl);
       expect(reply.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
       expect(reply.headers["x-content-type-options"]).toBe("nosniff");
     }

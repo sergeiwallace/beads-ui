@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
+import { promisify } from "node:util";
+import { constants, gzip } from "node:zlib";
 import { StoreClosed } from "./allowlist.ts";
 import { type AuthLayer, type Caller, routeClass } from "./auth.ts";
 import { applyContentSecurityPolicy } from "./csp.ts";
 import { EVENTS_PATH, HEARTBEAT_MS, openEvents } from "./events.ts";
 import { BUILD_HEADER, healthy, mountedPath, sendHealth, setMemberHeaders } from "./portal.ts";
-import { type ApiContext, failure, matchRoute, ROUTES, type Route } from "./routes.ts";
+import { type ApiContext, failure, isObject, matchRoute, ROUTES, type Route } from "./routes.ts";
 import { serveClient } from "./static.ts";
 
 /** The most a request body may hold; every API body is a few fields of JSON. */
@@ -31,6 +34,55 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
     "content-length": Buffer.byteLength(text),
   });
   response.end(text);
+}
+
+const compress = promisify(gzip);
+
+function acceptsGzip(header: string | undefined): boolean {
+  const codings = new Map(
+    (header ?? "").split(",").map((value) => {
+      const [coding, ...parameters] = value.trim().toLowerCase().split(";");
+      const weight = parameters.map((part) => part.trim()).find((part) => part.startsWith("q="));
+      return [coding?.trim(), weight === undefined ? 1 : Number(weight.slice(2))];
+    }),
+  );
+  const quality = codings.get("gzip") ?? codings.get("*") ?? 0;
+  return quality > 0 && quality <= 1;
+}
+
+async function sendReadJson(
+  request: IncomingMessage,
+  response: ServerResponse,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const { asOf, ...data } = body;
+  const json = JSON.stringify(data);
+  const tag = `"${createHash("sha256").update(json).digest("hex")}"`;
+  const headers = {
+    etag: `W/${tag}`,
+    "cache-control": "private, no-cache",
+    vary: "Accept-Encoding",
+  };
+  const validators = request.headers["if-none-match"]?.split(",").map((value) => value.trim());
+  if (validators?.some((value) => value === "*" || value.replace(/^W\//, "") === tag)) {
+    response.writeHead(304, headers).end();
+    return;
+  }
+  const text =
+    typeof asOf === "string" && json !== "{}"
+      ? `{"asOf":${JSON.stringify(asOf)},${json.slice(1)}`
+      : JSON.stringify(body);
+  const gzipAccepted = acceptsGzip(request.headers["accept-encoding"]);
+  const bytes = gzipAccepted
+    ? await compress(text, { level: constants.Z_BEST_SPEED })
+    : Buffer.from(text);
+  response.writeHead(200, {
+    ...headers,
+    "content-type": "application/json; charset=utf-8",
+    "content-length": bytes.byteLength,
+    ...(gzipAccepted ? { "content-encoding": "gzip" } : {}),
+  });
+  response.end(bytes);
 }
 
 /**
@@ -148,6 +200,15 @@ async function handleApi(
       "content-length": bytes.byteLength,
     });
     response.end(bytes);
+    return;
+  }
+  if (
+    match.route.method === "GET" &&
+    (pathname === "/api/board" || pathname === "/api/review") &&
+    reply.status === 200 &&
+    isObject(reply.body)
+  ) {
+    await sendReadJson(request, response, reply.body);
     return;
   }
   sendJson(response, reply.status, reply.body);
