@@ -120,12 +120,13 @@ for (const view of ["Board", "Sprint Board"] as const) {
 }
 
 test("should shrink tracks to 13rem, then scroll the board within the page", async ({
+  fth,
   page,
-  unopened: app,
+  unopened: _app,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedBoard(page);
-  await page.goto(app.url);
+  await fth.journeyContext(page, "responsive-board", test.step).go("board");
   await expect(lanes(page)).toHaveCount(5);
   const roomy = await geometry(lanes(page));
   await page.setViewportSize({ width: 1380, height: 900 });
@@ -150,13 +151,14 @@ test("should shrink tracks to 13rem, then scroll the board within the page", asy
 });
 
 test("should keep long card fields readable and keep focus when the column shrinks", async ({
+  fth,
   page,
-  unopened: app,
+  unopened: _app,
   isMobile,
 }) => {
   await page.setViewportSize({ width: isMobile ? 720 : 1650, height: 900 });
   await seedBoard(page, 5, true);
-  await page.goto(app.url);
+  await fth.journeyContext(page, "responsive-board", test.step).go("board");
   const title = page.getByRole("link", { name: longTitle, exact: true }).first();
   const issue = title.locator("..");
   const priority = issue.getByRole("combobox", { name: "Priority of test-1" });
