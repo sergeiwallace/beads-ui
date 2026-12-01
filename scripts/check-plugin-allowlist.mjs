@@ -105,14 +105,22 @@ function validate(pluginDir) {
   process.exit(2);
 }
 
-function reportedOf(report, problems) {
+function messagesWithReasons(entries) {
+  return new Set(
+    (entries ?? [])
+      .filter(({ reason }) => typeof reason === "string" && reason.trim() !== "")
+      .map(({ message }) => message),
+  );
+}
+
+function reportedOf(report, allowedNotes, problems) {
   const modules = {};
   for (const content of report.contents ?? []) {
     if (content.type !== "hooks") continue;
     for (const note of content.notes ?? []) {
       const match = NOTE.exec(note);
       if (!match) {
-        problems.push(`unrecognised validate note: ${note}`);
+        if (!allowedNotes.has(note)) problems.push(`unrecognised validate note: ${note}`);
         continue;
       }
       const [, module, kind, values] = match;
@@ -370,11 +378,8 @@ function main() {
   const allowlistPath = resolve(allowlistArg);
   const allowlist = JSON.parse(readFileSync(allowlistPath, "utf8"));
   const allowed = allowlist.modules ?? {};
-  const allowedWarnings = new Set(
-    (allowlist.warnings ?? [])
-      .filter(({ reason }) => typeof reason === "string" && reason.trim() !== "")
-      .map(({ message }) => message),
-  );
+  const allowedWarnings = messagesWithReasons(allowlist.warnings);
+  const allowedNotes = messagesWithReasons(allowlist.notes);
   const report = validate(pluginDir);
   const problems = [];
 
@@ -393,7 +398,7 @@ function main() {
     if (problems.length > 0) fail(problems, pluginDir, allowlistPath);
   }
 
-  compare(reportedOf(report, problems), allowed, problems);
+  compare(reportedOf(report, allowedNotes, problems), allowed, problems);
   problems.push(...engineEscapes(pluginDir));
 
   if (problems.length > 0) fail(problems, pluginDir, allowlistPath);

@@ -21,6 +21,8 @@ const currentHooks =
 const currentNotes = notes.map((note) =>
   note.startsWith("./register.ts hooks:") ? currentHooks : note,
 );
+const unreadRegistration =
+  "./register.ts may register what it does not spell at: $.command.register";
 
 let runs = 0;
 function allowlistWithWarnings(t, messages) {
@@ -156,6 +158,26 @@ test("should pass the current validator's default matcher annotations from the h
   const result = await runGate(t, { reportedNotes: currentNotes });
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /matches .*validate-allowlist.json/);
+});
+
+test("should pass when the validator reports the reviewed unread registration", async (t) => {
+  const result = await runGate(t, {
+    reportedNotes: currentNotes,
+    extraNotes: [unreadRegistration],
+  });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /matches .*validate-allowlist.json/);
+});
+
+test("should reject an unread registration the allow-list does not name", async (t) => {
+  const unknown = unreadRegistration.replace("$.command.register", "$.tool.register");
+  const result = await runGate(t, { extraNotes: [unreadRegistration, unknown] });
+  assert.equal(result.status, 1);
+  assert.ok(result.output.includes(`unrecognised validate note: ${unknown}`), result.output);
+  assert.ok(
+    !result.output.includes(`unrecognised validate note: ${unreadRegistration}`),
+    result.output,
+  );
 });
 
 test("should reject an added hook after a comma-bearing default matcher annotation", async (t) => {
