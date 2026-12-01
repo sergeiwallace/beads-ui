@@ -8,6 +8,8 @@ import type { OpenStore, StoreRegistry } from "./registry.ts";
 /** The longest a failing heads query waits before its next try, unless the interval is longer. */
 export const MAX_BACKOFF_MS = 60_000;
 
+export const WATCHED_READ_AGE_MS = 60_000;
+
 /** What the feed pushes to every open event stream. */
 export type FeedEvent =
   | {
@@ -141,7 +143,8 @@ export class HeadsFeed<T> {
   }
 
   get maxReadAgeMs(): number {
-    return Math.min(5_000, this.#options.maxReadAgeMs ?? Infinity);
+    const bound = Math.min(5_000, this.#options.maxReadAgeMs ?? Infinity);
+    return this.#heads === undefined ? bound : Math.max(bound, WATCHED_READ_AGE_MS);
   }
 
   cacheKey(stores: readonly OpenStore[]): string | undefined {

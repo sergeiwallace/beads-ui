@@ -216,6 +216,11 @@ it("should reuse board and held reads until a head moves, becomes unavailable or
   expect(await calls()).toBe(4);
   expect(app.board).toHaveBeenCalledTimes(2);
 
+  app.advance(10_000);
+  await (await app.get("review")).arrayBuffer();
+  expect(await calls()).toBe(4);
+  expect(app.board).toHaveBeenCalledTimes(2);
+
   app.advance(app.feed.maxReadAgeMs);
   await (await app.get("review")).arrayBuffer();
   expect(await calls()).toBe(6);
