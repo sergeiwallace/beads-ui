@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ADMIN_USAGE, issueReceiverToken } from "./admin-cli.ts";
 import { type ConfigEnv, DEFAULT_PORT, readWebConfig } from "./config.ts";
 import { dependencyDrift } from "./dependencies.ts";
+import { DEPLOYMENT_USAGE, deploymentMain, gitHead } from "./deployment.ts";
 import { StartRefused, startServer } from "./server.ts";
 import { installServiceMain, SERVICE_USAGE } from "./service.ts";
 
@@ -25,6 +26,7 @@ const CLIENT_SOURCES = [
 const USAGE = `usage: beads-ui-web [--port <n>] [--open]
 ${ADMIN_USAGE}
 ${SERVICE_USAGE}
+${DEPLOYMENT_USAGE}
 
 Serves the beads-ui web app on http://127.0.0.1:<port>/ (default ${DEFAULT_PORT}, or
 [web] port in beads-ui.toml) for every Beads store on this host whose repository
@@ -48,13 +50,16 @@ async function newestMtime(path: string): Promise<number> {
 }
 
 /** Builds the client when it is missing or older than its sources, so one command serves it. */
-async function ensureClient(): Promise<void> {
+async function ensureClient(buildId: string | undefined): Promise<void> {
   const built = await newestMtime(join(CLIENT_DIR, "index.html"));
   const sources = Math.max(...(await Promise.all(CLIENT_SOURCES.map(newestMtime))));
-  if (built !== 0 && built >= sources) return;
+  const stamp = join(APP_DIR, "dist", "client-build");
+  const previous = await readFile(stamp, "utf8").catch(() => undefined);
+  if (built !== 0 && built >= sources && (buildId === undefined || previous === buildId)) return;
   process.stderr.write("beads-ui web: building the client...\n");
   const { build } = await import("vite");
   await build({ configFile: join(APP_DIR, "vite.config.ts"), logLevel: "warn" });
+  await writeFile(stamp, buildId ?? "");
 }
 
 function openBrowser(url: string): void {
@@ -83,6 +88,9 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "issue-receiver-token") return issueReceiverToken(argv.slice(1), configEnv);
   if (command === "install-service") {
     return installServiceMain(argv.slice(1), configEnv, process.cwd());
+  }
+  if (command === "update" || command === "doctor") {
+    return deploymentMain(command, argv.slice(1), configEnv, process.cwd(), REPO_DIR);
   }
   let values: { port?: string | undefined; open?: boolean | undefined; help?: boolean | undefined };
   try {
@@ -115,8 +123,22 @@ export async function main(argv: readonly string[]): Promise<number> {
         `node_modules does not match package-lock.json (${shown}): run npm ci in ${REPO_DIR}, then start again`,
       );
     }
-    await ensureClient();
-    const running = await startServer({ repoRoot, port, clientDir: CLIENT_DIR, configEnv });
+    const candidate = process.send !== undefined && process.env.BEADS_UI_WEB_CANDIDATE === "1";
+    if (candidate && (port !== 0 || !configEnv.xdgStateHome)) {
+      throw new StartRefused(
+        "candidate startup requires a free port and an isolated state directory",
+      );
+    }
+    const revision = await gitHead(REPO_DIR).catch(() => undefined);
+    await ensureClient(revision);
+    const running = await startServer({
+      repoRoot,
+      port,
+      clientDir: CLIENT_DIR,
+      configEnv,
+      candidate,
+      ...(revision === undefined ? {} : { build: revision }),
+    });
     const stores = running.stores.length === 0 ? "no store open" : running.stores.join(", ");
     const at = new URL((config.basePath ?? "/").slice(1), running.url).href;
     process.stdout.write(`beads-ui web: ${stores} at ${at}\n`);
@@ -137,6 +159,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
+    if (candidate) {
+      process.once("disconnect", stop);
+      process.send?.(running.url);
+    }
     return -1;
   } catch (error) {
     if (error instanceof StartRefused) {

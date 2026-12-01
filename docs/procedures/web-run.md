@@ -126,9 +126,11 @@ it as a systemd user service from the directory you would start it in:
 beads-ui-web install-service [--port <n>]
 ```
 
-It fills the unit template (`apps/web/service/beads-ui-web.service.in`) from this host, writes
-`$XDG_CONFIG_HOME/systemd/user/beads-ui-web.service` (or `~/.config/systemd/user/...`), runs
-`systemctl --user daemon-reload`, and prints the unit it wrote and the one command that starts it:
+Run this from the beads-ui main checkout so the updater and server use the same tree.
+The command fills the templates in `apps/web/service/` and writes `beads-ui-web.service`,
+`beads-ui-web-update.service` and `beads-ui-web-update.timer` to `$XDG_CONFIG_HOME/systemd/user/`
+(or `~/.config/systemd/user/`). It reloads systemd, enables and starts the update timer, and
+prints the command to start the web service:
 
 ```sh
 systemctl --user enable --now beads-ui-web.service
@@ -137,8 +139,8 @@ systemctl --user enable --now beads-ui-web.service
 The unit runs this checkout's `bin/beads-ui-web.mjs` with this Node, in the current directory, on
 `--port`, else `[web] port`, else 4810, with a `PATH` holding the directory of the `bd` it found,
 and with `XDG_CONFIG_HOME` and `XDG_STATE_HOME` when they are set. systemd restarts it 5 seconds
-after it fails. Running `install-service` again rewrites the same file and reloads, so there is
-only ever one unit; it says `wrote`, `rewrote` or `kept`. After a rewrite, restart it with
+after it fails. Running `install-service` again reuses the same unit names and says `wrote`,
+`rewrote` or `kept` for each file. After a rewrite, restart the web service with
 `systemctl --user restart beads-ui-web.service`. It refuses, writing nothing, when `bd` is not on
 `PATH` or the port is not a whole number from 1 to 65535.
 
@@ -180,6 +182,28 @@ enabling anything; it prints `systemctl --user stop beads-ui-web.service` and th
 again. Without `--enable` it writes the unit as before and prints the same warning.
 
 To reach the server from another machine, see [Reach the web app from another machine](web-access.md).
+
+### Redeploy when main advances
+
+The persistent user timer runs `beads-ui-web update` every five minutes with the installed
+service's port. To run the check by hand, use `beads-ui-web update [--port <n>]` from the main
+checkout. The checkout must be clean and on `main`. The updater fetches `origin main`,
+then proceeds only if local main can fast-forward. It installs the candidate's dependencies in a
+temporary detached worktree and starts the candidate there with isolated web state and a free
+loopback port. The candidate must build its client and answer `/healthz` with HTTP 200 and its
+revision before the updater advances main or restarts the service.
+
+After the fast-forward, the updater runs `npm ci` in main if the lockfile changed, restarts the
+web service, waits for `/healthz`, and runs the checks from `beads-ui-web doctor`. Use
+`beads-ui-web doctor [--port <n>]` from the main checkout to verify the active systemd unit,
+loopback listener, served revision, tailnet-only Tailscale Serve mount at `/beads`, and Funnel
+status. Doctor returns a nonzero status if any check fails, including when Tailscale is unavailable.
+Both commands default to `[web] port` or 4810 when called by hand.
+
+Update records the old revision, new revision, result, and UTC time in `update.log` in the web
+state directory. Follow timer runs with `journalctl --user -u beads-ui-web-update.service`.
+If a dependency install or restart fails after main advances, repair the reported failure and
+restart the service. The timer checks for a newer revision on its next run.
 
 ## Live updates
 

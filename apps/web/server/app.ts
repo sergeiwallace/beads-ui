@@ -3,7 +3,7 @@ import { StoreClosed } from "./allowlist.ts";
 import { type AuthLayer, type Caller, routeClass } from "./auth.ts";
 import { applyContentSecurityPolicy } from "./csp.ts";
 import { EVENTS_PATH, HEARTBEAT_MS, openEvents } from "./events.ts";
-import { healthy, mountedPath, sendHealth, setMemberHeaders } from "./portal.ts";
+import { BUILD_HEADER, healthy, mountedPath, sendHealth, setMemberHeaders } from "./portal.ts";
 import { type ApiContext, failure, matchRoute, ROUTES, type Route } from "./routes.ts";
 import { serveClient } from "./static.ts";
 
@@ -12,6 +12,7 @@ export const MAX_BODY_BYTES = 64 * 1024;
 
 export interface AppOptions {
   context: ApiContext;
+  build?: string;
   /** The authentication layer: every request passes it before any route or file. */
   auth: AuthLayer;
   /** The built client (`dist/client`); every path outside `/api/` is served from it. */
@@ -187,6 +188,7 @@ export function createApp(options: AppOptions): App {
         stores: await context.stores.read(),
         feed: context.feed?.status(),
       });
+      if (options.build !== undefined) response.setHeader(BUILD_HEADER, options.build);
       sendHealth(response, ok, request.method === "HEAD");
       return;
     }
