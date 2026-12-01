@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardReadArgvs, createArgv, type Issue, moveArgv } from "@beads-ui/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { PR_SCOPE, testScope } from "../../../scripts/test-jobs.mjs";
 import { BD_INSTALL_PAGE, type BdResult, createBdClient, type StaleWrite } from "../src/index.ts";
 import { type StubBd, type StubReply, stubBd } from "./stub.ts";
 
@@ -169,7 +170,9 @@ const FULL_RECORD = {
   metadata: { display_id: "every-field-x1", owner: "Sergei Wallace", rank: "0.5" },
 };
 
-describe("list against this repository's own store", () => {
+const prScope = testScope() === PR_SCOPE;
+
+describe.skipIf(prScope)("list against this repository's own store", () => {
   it(
     "should return an Issue matching the core model for every record when bd list --json runs",
     async () => {
@@ -194,7 +197,9 @@ describe("list against this repository's own store", () => {
     },
     REAL_BD_TIMEOUT_MS * 3 + 10_000,
   );
+});
 
+describe("list through a stub bd", () => {
   it("should map every Issue field when a record sets each one", async () => {
     expect(Object.keys(expectedIssue(FULL_RECORD)).sort()).toEqual([...ISSUE_FIELDS].sort());
     const { client } = await stubbed({ stdout: JSON.stringify([FULL_RECORD]) });
@@ -204,9 +209,7 @@ describe("list against this repository's own store", () => {
     expect(issue).toEqual(expectedIssue(FULL_RECORD));
     expect(issue?.owner).toBe("Sergei Wallace");
   });
-});
 
-describe("list through a stub bd", () => {
   it("should run bd list --json without a shell and parse its records when bd answers", async () => {
     const { stub, client } = await stubbed({ stdout: ISSUE_JSON });
     const [issue] = okValue(await client.list());
@@ -321,7 +324,7 @@ describe("bd not on PATH", () => {
   });
 });
 
-describe("show, statuses and ready against this repository's own store", () => {
+describe.skipIf(prScope)("show, statuses and ready against this repository's own store", () => {
   const client = createBdClient({ cwd: repoRoot, timeoutMs: REAL_BD_TIMEOUT_MS });
 
   it(
