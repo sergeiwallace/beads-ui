@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
 import { StoreClosed } from "./allowlist.ts";
+import { requestScope } from "./bd-queue.ts";
 import type { OpenStore, StoreRegistry } from "./registry.ts";
 
 /** The longest a failing heads query waits before its next try, unless the interval is longer. */
@@ -67,6 +68,7 @@ export interface HeadsFeedOptions<T> {
   keep(value: T): boolean;
   /** The poll interval, read again before every poll. */
   intervalMs(): Promise<number>;
+  maxReadAgeMs?: number;
   /** Milliseconds since the epoch. */
   clock?: () => number;
 }
@@ -95,9 +97,7 @@ const failureText = (result: Exclude<Attempt<unknown>, { kind: "ok" | "closed" }
 /**
  * The change feed (D-13 of the web app design): every allowed store's Dolt head in one query per
  * Dolt server, which on a host whose stores share one server is one query; then only the stores
- * whose head moved are read again, and one `change` event names them. A failed poll keeps the last
- * heads and reads, pushes a `stale` event, and tries again with a doubling wait. It polls only while
- * an event stream is open: with no page to tell, it runs no bd at all and keeps no read.
+ * whose head moved are read again, and one `change` event names them.
  */
 export class HeadsFeed<T> {
   readonly #options: HeadsFeedOptions<T>;
@@ -105,7 +105,9 @@ export class HeadsFeed<T> {
   readonly #listeners = new Set<(event: FeedEvent) => void>();
   /** Each open store's head at the last poll, by its path. */
   #heads: Map<string, string> | undefined;
-  readonly #kept = new Map<string, { head: string; value: T }>();
+  readonly #kept = new Map<string, { key: string; at: number; value: T }>();
+  readonly #pending = new Map<string, { signal: AbortSignal | undefined; value: Promise<T> }>();
+  #revision = 0;
   #status: FeedStatus = {};
   #failures = 0;
   #timer: NodeJS.Timeout | undefined;
@@ -126,11 +128,10 @@ export class HeadsFeed<T> {
     };
   }
 
-  /** With no stream open the heads go unread, so nothing kept can be trusted past this point. */
   #idle(): void {
     clearTimeout(this.#timer);
     this.#heads = undefined;
-    this.#kept.clear();
+    this.forget();
     this.#status = {};
     this.#failures = 0;
   }
@@ -139,28 +140,59 @@ export class HeadsFeed<T> {
     return { ...this.#status };
   }
 
-  /** Whether the last poll read every head; false before the first. */
-  get live(): boolean {
-    return this.#heads !== undefined && this.#status.stale === undefined;
+  get maxReadAgeMs(): number {
+    return Math.min(5_000, this.#options.maxReadAgeMs ?? Infinity);
   }
 
-  /**
-   * A store's read: the one kept for its current head while the feed is live, else read now and
-   * kept for the head the last poll saw, which the next poll corrects if the store has moved.
-   */
-  async read(store: OpenStore): Promise<T> {
-    const head = this.#heads?.get(store.path);
+  cacheKey(stores: readonly OpenStore[]): string | undefined {
+    if (this.#status.stale !== undefined) return undefined;
+    return JSON.stringify([
+      this.#revision,
+      stores.map(({ path, repository }) => [path, repository, this.#heads?.get(path)]),
+    ]);
+  }
+
+  cacheTime(): number {
+    return this.#clock();
+  }
+
+  async read(store: OpenStore, share = false): Promise<T> {
+    const key = this.cacheKey([store]);
+    if (key === undefined) return this.#options.read(store);
+    const at = this.#clock();
     const kept = this.#kept.get(store.path);
-    if (this.live && head !== undefined && kept?.head === head) return kept.value;
+    if (kept !== undefined && kept.key === key && at - kept.at < this.maxReadAgeMs) {
+      return kept.value;
+    }
+    if (!share) return this.#read(store, key, at);
+    const pending = this.#pending.get(key);
+    if (pending !== undefined && !pending.signal?.aborted) {
+      const value = await pending.value;
+      if (!pending.signal?.aborted || this.#options.keep(value)) return value;
+      return this.read(store, share);
+    }
+    const entry = { signal: requestScope.getStore(), value: this.#read(store, key, at) };
+    this.#pending.set(key, entry);
+    try {
+      return await entry.value;
+    } finally {
+      if (this.#pending.get(key) === entry) this.#pending.delete(key);
+    }
+  }
+
+  async #read(store: OpenStore, key: string, at: number): Promise<T> {
     const value = await this.#options.read(store);
-    if (this.live && head !== undefined && this.#options.keep(value)) {
-      this.#kept.set(store.path, { head, value });
+    if (key === this.cacheKey([store]) && this.#options.keep(value)) {
+      if ((this.#kept.get(store.path)?.at ?? -Infinity) <= at) {
+        this.#kept.set(store.path, { key, at, value });
+      }
     }
     return value;
   }
 
   /** Drops every kept read: a write through the server moves a head the next poll has not seen. */
   forget(): void {
+    this.#revision += 1;
     this.#kept.clear();
   }
 
@@ -223,8 +255,8 @@ export class HeadsFeed<T> {
     }
   }
 
-  /** A failed poll: the last heads and reads stand, and the stamp says since when. */
   async #fail(message: string): Promise<void> {
+    this.forget();
     this.#failures += 1;
     const retryInMs = this.#wait(await this.#interval());
     const since = this.#status.stale?.since ?? new Date(this.#clock()).toISOString();
@@ -253,6 +285,7 @@ export class HeadsFeed<T> {
     const recovered = this.#failures > 0;
     const previous = this.#heads;
     if (previous === undefined) {
+      this.forget();
       this.#failures = 0;
       this.#heads = read.heads;
       this.#status = { asOf: now };
@@ -264,17 +297,25 @@ export class HeadsFeed<T> {
     });
     const gone = [...previous.keys()].filter((path) => !read.heads.has(path));
     for (const path of gone) this.#kept.delete(path);
+    const refreshed: { store: OpenStore; at: number; value: T }[] = [];
+    const revision = this.#revision;
     for (const store of moved) {
       if (this.#listeners.size === 0) return;
+      const at = this.#clock();
       const value = await this.#options.read(store);
-      const head = read.heads.get(store.path);
-      if (head !== undefined && this.#options.keep(value)) {
-        this.#kept.set(store.path, { head, value });
-      } else this.#kept.delete(store.path);
+      if (this.#options.keep(value)) refreshed.push({ store, at, value });
+      this.#kept.delete(store.path);
     }
+    if (this.#listeners.size === 0) return;
     this.#failures = 0;
     this.#heads = read.heads;
     this.#status = { asOf: now };
+    if (revision === this.#revision) {
+      for (const { store, at, value } of refreshed) {
+        const key = this.cacheKey([store]);
+        if (key !== undefined) this.#kept.set(store.path, { key, at, value });
+      }
+    }
     if (moved.length > 0 || gone.length > 0 || recovered) {
       this.#emit({
         type: "change",

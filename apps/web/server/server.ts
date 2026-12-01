@@ -181,6 +181,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     stores,
     read: readStoreBoard,
     keep: (board) => board.ok,
+    ...(options.feedIntervalMs === undefined ? {} : { maxReadAgeMs: options.feedIntervalMs }),
     intervalMs: async () =>
       options.feedIntervalMs ??
       (await readWebConfig(options.repoRoot, options.configEnv)).refreshSeconds * 1000,

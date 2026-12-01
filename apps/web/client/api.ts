@@ -183,7 +183,10 @@ const issuePath = (ref: IssueRef, action = "") =>
   `issues/${encodeURIComponent(ref.id)}${action}${storeQuery(ref.repository)}`;
 
 export const api = {
-  board: (store?: string) => call<BoardPayload>(`board${storeQuery(store)}`),
+  board: (store?: string) =>
+    call<BoardPayload>(
+      `board?${new URLSearchParams({ view: "list", ...(store === undefined ? {} : { store }) })}`,
+    ),
   issue: (ref: IssueRef) => call<IssuePayload>(issuePath(ref)),
   move: (ref: IssueRef, to: string, shown: string) =>
     post<MovePayload>(issuePath(ref, "/status"), { to, shown }),

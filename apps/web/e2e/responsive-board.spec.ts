@@ -48,7 +48,7 @@ async function seedBoard(page: Page, count = 5, withCards = false) {
     problems: [],
     health: [],
   };
-  await page.route("**/api/board", (route) => route.fulfill({ json: body }));
+  await page.route("**/api/board?*", (route) => route.fulfill({ json: body }));
 }
 
 function geometry(columns: Locator) {
