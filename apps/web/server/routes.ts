@@ -11,6 +11,7 @@ import {
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
 import type { Allowlist, AllowlistHealth } from "./allowlist.ts";
 import type { Caller } from "./auth.ts";
+import { CONCURRENT_STORES, inTurn } from "./concurrency.ts";
 import type { WebConfig } from "./config.ts";
 import { DISPATCH_ROUTES } from "./dispatch.ts";
 import type { DispatchLadder } from "./dispatch-ladder.ts";
@@ -220,23 +221,6 @@ export async function storeOf(
 }
 
 export const isStore = (value: OpenStore | ApiReply): value is OpenStore => "bd" in value;
-
-/** The stores read at once by the all-stores view; each store still runs one bd at a time. */
-export const CONCURRENT_STORES = 4;
-
-export async function inTurn<T>(tasks: readonly (() => Promise<T>)[], limit: number): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      const task = tasks[i];
-      if (task !== undefined) results[i] = await task();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
-  return results;
-}
 
 export type StoreBoard =
   | { repository: string; ok: true; statuses: Status[]; issues: Issue[] }
