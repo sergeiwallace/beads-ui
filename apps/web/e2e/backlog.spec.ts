@@ -1,11 +1,27 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, written } from "./fixtures.ts";
 
 test.describe("the Backlog", () => {
   test("should list open issues by priority, then rank, then age", async ({ app, page }) => {
-    const oldP2 = await app.store.create("Older P2");
+    const oldP2 = "e2e-older";
+    const newP2 = "e2e-newer";
+    const ages = [
+      { id: oldP2, title: "Older P2", created_at: "2020-01-01T00:00:00Z" },
+      { id: newP2, title: "Newer P2", created_at: "2020-01-02T00:00:00Z" },
+    ];
+    await writeFile(
+      join(app.store.dir, "backlog-ages.jsonl"),
+      ages
+        .map((issue) =>
+          JSON.stringify({ ...issue, issue_type: "task", priority: 2, status: "open" }),
+        )
+        .join("\n"),
+      { flag: "wx" },
+    );
+    await app.store.bd("import", "backlog-ages.jsonl");
     const p1 = await app.store.create("Plain P1", { priority: 1 });
     const rankedP2 = await app.store.create("Ranked P2", { rank: "a0" });
-    const newP2 = await app.store.create("Newer P2");
     await app.store.create("Working", { status: "in_progress" });
 
     await page.goto(`${app.url}backlog`);
