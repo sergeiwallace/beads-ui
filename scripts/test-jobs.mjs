@@ -7,6 +7,7 @@ export const DEFAULT_TEST_JOBS = 1;
 export const MAX_TEST_JOBS = 2;
 export const TEST_SCOPE_VAR = "BEADS_UI_TEST_SCOPE";
 export const COMMIT_SCOPE = "commit";
+export const PR_SCOPE = "pr";
 
 export function testJobs(env = process.env) {
   const raw = env[TEST_JOBS_VAR];
@@ -23,8 +24,10 @@ export function testJobs(env = process.env) {
 
 export function testScope(env = process.env) {
   const scope = env[TEST_SCOPE_VAR] ?? "";
-  if (scope !== "" && scope !== COMMIT_SCOPE) {
-    throw new Error(`${TEST_SCOPE_VAR}=${scope}: expected ${COMMIT_SCOPE} or nothing`);
+  if (scope !== "" && scope !== COMMIT_SCOPE && scope !== PR_SCOPE) {
+    throw new Error(
+      `${TEST_SCOPE_VAR}=${scope}: expected ${COMMIT_SCOPE}, ${PR_SCOPE}, or nothing`,
+    );
   }
   return scope;
 }

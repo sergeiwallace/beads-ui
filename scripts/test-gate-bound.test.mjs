@@ -246,11 +246,11 @@ setTimeout(() => appendFileSync(log, \`end \${name}\\n\`), 800);
     });
   }
 
-  test("should refuse a test scope other than commit before starting turbo", () => {
+  test("should refuse an unknown test scope before starting turbo", () => {
     const { dir, log } = workspace();
     const result = run(process.execPath, turboCommand(), { cwd: dir, scope: "push" });
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /BEADS_UI_TEST_SCOPE=push: expected commit or nothing/);
+    assert.match(result.stderr, /BEADS_UI_TEST_SCOPE=push: expected commit, pr, or nothing/);
     assert.equal(readFileSync(log, "utf8"), "");
   });
 
@@ -603,8 +603,8 @@ await vitest.close();`;
     .sort();
   const serving = every.filter((path) => SERVER_IMPORT.test(readFileSync(join(WEB, path), "utf8")));
 
-  const suites = (scope) => {
-    const result = run(process.execPath, ["--input-type=module", "-e", PROBE, WEB], { scope });
+  const suites = (scope, root = WEB) => {
+    const result = run(process.execPath, ["--input-type=module", "-e", PROBE, root], { scope });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout.trim().split("\n").at(-1));
   };
@@ -632,6 +632,20 @@ await vitest.close();`;
     }
   });
 
+  test("should select the same web unit suites for pull requests as for commits", () => {
+    assert.deepEqual(suites("pr"), suites("commit"));
+  });
+
+  test("should run terminal unit suites and omit tmux suites for pull requests", () => {
+    const terminal = join(ROOT, "apps", "terminal");
+    const pr = suites("pr", terminal);
+    assert.ok(pr.includes("test/cli.test.ts"));
+    assert.ok(pr.includes("test/session-board.test.ts"));
+    assert.ok(!pr.some((path) => path.startsWith("test/launch")));
+    assert.ok(!pr.includes("test/companion-self-cleanup.test.ts"));
+    assert.ok(suites("commit", terminal).includes("test/launch.test.ts"));
+  });
+
   test("should run the pre-push test gate with no scope, even when the push inherits one", () => {
     const config = readFileSync(join(ROOT, ".pre-commit-config.yaml"), "utf8");
     const entry = config.match(/- id: test-gate\n(?: {8}.*\n)*? {8}entry: (.*)/)?.[1];
@@ -656,7 +670,7 @@ await vitest.close();`;
       scope: "push",
     });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /BEADS_UI_TEST_SCOPE=push: expected commit or nothing/);
+    assert.match(result.stderr, /BEADS_UI_TEST_SCOPE=push: expected commit, pr, or nothing/);
   });
 });
 

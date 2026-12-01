@@ -13,10 +13,10 @@ const exec = promisify(execFile);
 let root: string;
 let configHome: string;
 let fakeBin: string;
+let bdBin: string;
 let calls: string;
 let shown: string;
 let cwd: string;
-const bd = (await exec("sh", ["-c", "command -v bd"], { encoding: "utf8" })).stdout.trim();
 
 async function install(
   args: string[] = [],
@@ -34,7 +34,7 @@ async function install(
         HOME: join(root, "home"),
         XDG_CONFIG_HOME: configHome,
         XDG_STATE_HOME: join(root, "state"),
-        PATH: options.path ?? `${fakeBin}:${dirname(bd)}:/usr/bin:/bin`,
+        PATH: options.path ?? `${fakeBin}:${bdBin}:/usr/bin:/bin`,
       },
       encoding: "utf8",
       timeout: 60_000,
@@ -60,11 +60,14 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "beads-ui-web-service-"));
   configHome = join(root, "config");
   fakeBin = join(root, "bin");
+  bdBin = join(root, "beads-bin");
   calls = join(root, "systemctl-calls");
   shown = join(root, "systemctl-show");
   cwd = join(root, "repo");
   await mkdir(join(configHome, "beads-ui"), { recursive: true });
   await mkdir(fakeBin);
+  await mkdir(bdBin);
+  await writeFile(join(bdBin, "bd"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
   await mkdir(cwd);
   await mkdir(join(root, "home"));
   await writeFile(
@@ -88,7 +91,7 @@ describe("beads-ui-web install-service", () => {
     expect(unit).toContain(`WorkingDirectory=${cwd}\n`);
     expect(unit).toContain(`ExecStart=${process.execPath} ${BIN} --port 4999\n`);
     expect(unit).toContain(`Environment=XDG_CONFIG_HOME=${configHome}\n`);
-    expect(unit).toMatch(new RegExp(`^Environment=PATH=${dirname(bd)}:`, "m"));
+    expect(unit).toContain(`\nEnvironment=PATH=${bdBin}:`);
     expect(unit).toContain("Restart=on-failure\n");
     expect(unit).toContain("WantedBy=default.target\n");
     expect(result.stdout).toContain(`wrote ${unitFile()}:`);

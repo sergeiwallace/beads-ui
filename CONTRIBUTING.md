@@ -130,6 +130,9 @@ Chromium in its `node_modules`, where the specs look for it. Component suites ar
 
 ## Pull requests
 
+The `pr-check` job runs Biome on changed files and lint, type checks and unit tests for affected workspaces.
+The default Mergify queue requires `pr-check` to pass before merging.
+
 Keep each commit to one logical change. Describe what changed and how you checked it. By
 contributing you agree that your work is released under the [MIT license](LICENSE) and that you
 follow the [code of conduct](CODE_OF_CONDUCT.md).

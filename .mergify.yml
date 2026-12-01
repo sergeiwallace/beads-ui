@@ -18,7 +18,8 @@ queue_rules:
       - "-from-fork"
       - "head-repo-full-name = sergeiwallace/beads-ui"
       - "-label = do-not-merge"
-    merge_conditions: []
+    merge_conditions:
+      - "check-success = pr-check"
     merge_method: squash
     batch_size: 1
     max_checks_retries: 0

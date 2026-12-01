@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
-import { COMMIT_SCOPE, testJobs, testScope } from "../../scripts/test-jobs.mjs";
+import { testJobs, testScope } from "../../scripts/test-jobs.mjs";
 
 const TEST_MS = 300_000;
 const STORE_SETUP_MS = 300_000;
@@ -28,10 +28,7 @@ export default defineConfig({
     maxWorkers: testJobs(),
     fsModuleCachePath: fileURLToPath(new URL("node_modules/.vitest-cache/", import.meta.url)),
     include: ["test/**/*.test.ts"],
-    exclude:
-      testScope() === COMMIT_SCOPE
-        ? [...configDefaults.exclude, ...serverSuites()]
-        : configDefaults.exclude,
+    exclude: testScope() ? [...configDefaults.exclude, ...serverSuites()] : configDefaults.exclude,
     globalSetup: ["test/global-setup.ts"],
     testTimeout: TEST_MS,
     hookTimeout: STORE_SETUP_MS,
