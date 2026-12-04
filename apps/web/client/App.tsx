@@ -75,6 +75,7 @@ import {
   CommandsButton,
   OverflowActions,
   StaleNotice,
+  useAppearanceAction,
   type ViewLink,
 } from "./shell.tsx";
 
@@ -970,6 +971,7 @@ export function App() {
       ? undefined
       : `Live updates stale since ${clockStamp(Date.parse(feedStale), new Date().getTimezoneOffset())}; retrying`;
   const openPalette = () => setPaletteOpen(true);
+  const appearance = useAppearanceAction();
   const barActions: BarAction[] = [
     {
       id: "commands",
@@ -989,6 +991,7 @@ export function App() {
             menu: <DropdownMenuLabel>{board.asOf}</DropdownMenuLabel>,
           },
         ]),
+    appearance,
   ];
   const viewLinks: ViewLink[] = VIEWS.map((entry) => ({
     view: entry.view,
