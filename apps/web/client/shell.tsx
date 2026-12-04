@@ -7,17 +7,23 @@ import {
   ListOrdered,
   ListTodo,
   type LucideIcon,
+  Palette,
   SquareKanban,
   Timer,
   TriangleAlert,
   Users,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -33,6 +39,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { OVERFLOW_ITEM, useOverflowItems } from "@/hooks/use-overflow-items";
+import { PALETTES, paletteOf, readPalette, savePalette } from "./palette-preference.ts";
 
 export interface ViewLink {
   view: string;
@@ -163,6 +170,52 @@ export function OverflowActions({ actions }: { actions: readonly BarAction[] }) 
       )}
     </>
   );
+}
+
+export function useAppearanceAction(): BarAction {
+  const [palette, setPalette] = useState(readPalette);
+  const choices = (
+    <DropdownMenuRadioGroup
+      aria-label="Appearance"
+      value={palette}
+      onValueChange={(value) => {
+        const next = paletteOf(value);
+        setPalette(next);
+        savePalette(next);
+      }}
+    >
+      {PALETTES.map(({ id, label }) => (
+        <DropdownMenuRadioItem key={id} value={id}>
+          {label}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  );
+  const label = (
+    <>
+      <Palette aria-hidden="true" />
+      Appearance
+    </>
+  );
+  return {
+    id: "appearance",
+    bar: (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="sm" className="pointer-coarse:min-h-11" />}
+        >
+          {label}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">{choices}</DropdownMenuContent>
+      </DropdownMenu>
+    ),
+    menu: (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+        <DropdownMenuSubContent side="left">{choices}</DropdownMenuSubContent>
+      </DropdownMenuSub>
+    ),
+  };
 }
 
 export function CommandsButton({ onOpen }: { onOpen: () => void }) {

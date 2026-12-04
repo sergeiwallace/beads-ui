@@ -108,8 +108,10 @@ for (const cell of CELLS) {
       const bar = page.getByRole("banner");
       const more = bar.getByRole("button", { name: "More" });
       const commands = bar.getByRole("button", { name: /^Commands/ });
+      const appearance = bar.getByRole("button", { name: "Appearance", exact: true });
       const stamp = bar.getByText(/^as of /).filter({ visible: true });
       const commandsInBar = (await commands.count()) === 1;
+      const appearanceInBar = (await appearance.count()) === 1;
       const stampInBar = (await stamp.count()) === 1;
       if (cell.overflows !== undefined) {
         expect
@@ -117,7 +119,7 @@ for (const cell of CELLS) {
           .toEqual(cell.overflows);
       }
 
-      if (commandsInBar && stampInBar) {
+      if (commandsInBar && stampInBar && appearanceInBar) {
         await expect.soft(more, "no More menu while everything fits").toHaveCount(0);
       } else {
         await more.click();
@@ -128,6 +130,11 @@ for (const cell of CELLS) {
         if (!commandsInBar) {
           await expect
             .soft(menu.getByRole("menuitem", { name: "Commands" }), "Commands is in More")
+            .toBeVisible();
+        }
+        if (!appearanceInBar) {
+          await expect
+            .soft(menu.getByRole("menuitem", { name: "Appearance" }), "Appearance is in More")
             .toBeVisible();
         }
         await page.keyboard.press("Escape");

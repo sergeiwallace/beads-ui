@@ -62,6 +62,18 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
     "mcp-app.spec.ts",
     "should confirm a typed prompt in the view before calling the send tool, and call nothing when it is cancelled",
   ],
+  [
+    "palette-preview.spec.ts",
+    "should keep the current palette by default and remember a chosen preview across pages",
+  ],
+  [
+    "palette-preview.spec.ts",
+    "should render Harbor with readable colors on Board and Review in light and dark",
+  ],
+  [
+    "palette-preview.spec.ts",
+    "should render Linen with readable colors on Board and Review in light and dark",
+  ],
   ["palette.spec.ts", "should move the selected card without a drag when Move to runs from Ctrl+K"],
   ["palette.spec.ts", "should open on Cmd+K too"],
   [
