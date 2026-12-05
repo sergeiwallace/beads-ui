@@ -31,6 +31,7 @@ if (fs.existsSync("fail")) { process.stderr.write("Error: database is locked\\n"
 if (fs.existsSync("hang")) { setInterval(() => {}, 1000); return; }
 const issues = JSON.parse(fs.readFileSync("issues.json", "utf8"));
 if (args[0] === "vc") {
+  if (fs.existsSync("no-head")) { process.stderr.write("Error: no dolt head\\n"); process.exit(1); }
   const commit = fs.existsSync("head") ? fs.readFileSync("head", "utf8").trim() : "head-1";
   process.stdout.write(JSON.stringify({ branch: "main", commit, schema_version: 1 }) + "\\n");
   process.exit(0);
@@ -471,7 +472,9 @@ describe("the host refresher", { timeout: 30_000 }, () => {
     launch(h, "token-counting");
     const written = await until(() => snapshot(h));
 
-    const first = calls(h).slice(0, 15);
+    const first = calls(h)
+      .filter((call) => call.args[0] === "count")
+      .slice(0, 15);
     expect(first).toHaveLength(15);
     expect(new Set(first.map((call) => call.cwd)).size).toBe(3);
     expect(first.every((call) => call.args.includes("--by-assignee"))).toBe(true);
@@ -562,7 +565,8 @@ describe("the host refresher", { timeout: 30_000 }, () => {
     await until(() => snapshot(h));
     await new Promise((done) => setTimeout(done, 1_500));
 
-    expect(calls(h)).toHaveLength(8);
+    expect(calls(h).filter((call) => call.args[0] === "count")).toHaveLength(8);
+    expect(calls(h).filter((call) => call.args[0] === "vc")).toHaveLength(2);
   });
 
   it("should mark the snapshot stopped and release the lease when no session has registered for a while", async () => {
@@ -587,6 +591,125 @@ describe("the host refresher", { timeout: 30_000 }, () => {
 
     expect(snapshot(h).stoppedAt).toEqual(expect.any(Number));
     expect(existsSync(join(h.state, "lease.json"))).toBe(false);
+  });
+
+  describe("counts gated on the store's head", () => {
+    const KEEP_RUNNING = [...FAST.slice(0, 6), "--idle-ms", "60000"];
+    const of = (h: Host, store: string, verb: string) =>
+      calls(h).filter((call) => call.cwd === join(h.root, store) && call.args[0] === verb);
+    const storeOf = (h: Host, store: string) =>
+      snapshot(h)?.stores?.find((one: { path: string }) => one.path === join(h.root, store));
+
+    it("should run only the head read on a beat over a store whose head has not moved, one head read shared with its board", async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3", { boards: [{ name: "OPS", path: join(h.root, "OPS") }] });
+
+      const pid = launch(h, "token-gated001", KEEP_RUNNING);
+      const first = await until(() => storeOf(h, "BU"));
+      await until(() => (of(h, "BU", "vc").length >= 4 ? true : undefined));
+      const later = await until(() => {
+        const store = storeOf(h, "BU");
+        return store !== undefined && store.readAt > first.readAt ? store : undefined;
+      });
+      process.kill(pid, "SIGTERM");
+      await until(() => (alive(pid) ? undefined : true));
+
+      expect(of(h, "BU", "count")).toHaveLength(4);
+      expect(of(h, "OPS", "count")).toHaveLength(4);
+      expect(of(h, "OPS", "list")).toHaveLength(2);
+      expect(Math.abs(of(h, "OPS", "vc").length - of(h, "BU", "vc").length)).toBeLessThanOrEqual(1);
+      expect(later.statuses).toEqual(first.statuses);
+      expect(later.done).toEqual(first.done);
+    });
+
+    it("should count a store again once its head moves, and only that store", async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3");
+      launch(h, "token-gated002", KEEP_RUNNING);
+      await until(() => storeOf(h, "OPS"));
+      await until(() => (of(h, "OPS", "vc").length >= 3 ? true : undefined));
+
+      writeFileSync(
+        join(h.root, "OPS", "issues.json"),
+        JSON.stringify([...(STORES.OPS ?? []), { status: "open", assignee: "ops-vm-3" }]),
+      );
+      writeFileSync(join(h.root, "OPS", "head"), "head-2");
+      const moved = await until(() => {
+        const store = storeOf(h, "OPS");
+        return store?.statuses?.open?.["ops-vm-3"] === 2 ? store : undefined;
+      });
+
+      expect(moved.ok).toBe(true);
+      expect(of(h, "OPS", "count")).toHaveLength(8);
+      expect(of(h, "BU", "count")).toHaveLength(4);
+    });
+
+    it("should count a store's done windows again on their cadence while its head has not moved, so a closed issue ages out", async () => {
+      const h = host({
+        OPS: [
+          { status: "open", assignee: "ops-vm-3" },
+          { status: "closed", assignee: "ops-vm-3", closedAt: Date.now() - 24 * HOUR + 5_000 },
+        ],
+      });
+      register(h, "ops-vm-3");
+
+      launch(h, "token-gated003", [...KEEP_RUNNING, "--done-ms", "1000"]);
+      const first = await until(() => storeOf(h, "OPS"));
+      expect(first.done).toEqual({ "24h": { "ops-vm-3": 1 } });
+      const aged = await until(() => {
+        const store = storeOf(h, "OPS");
+        return store?.done?.["24h"]?.["ops-vm-3"] === undefined ? store : undefined;
+      });
+
+      expect(aged).toMatchObject({ ok: true, statuses: { open: { "ops-vm-3": 1 } } });
+      const counts = of(h, "OPS", "count");
+      const statusReads = counts.filter((call) => !call.args.includes("--status=closed"));
+      expect(statusReads).toHaveLength(3);
+      expect(counts.length).toBeGreaterThan(statusReads.length + 1);
+    });
+
+    it("should keep the done windows counted at the head while their cadence has not passed", async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3");
+
+      const pid = launch(h, "token-gated004", KEEP_RUNNING);
+      await until(() => (of(h, "OPS", "vc").length >= 4 ? true : undefined));
+      process.kill(pid, "SIGTERM");
+      await until(() => (alive(pid) ? undefined : true));
+
+      expect(
+        of(h, "OPS", "count").filter((call) => call.args.includes("--status=closed")),
+      ).toHaveLength(1);
+    });
+
+    it("should count a store on every beat, as before, while its head cannot be read", async () => {
+      const h = host(STORES);
+      writeFileSync(join(h.root, "BU", "no-head"), "");
+      register(h, "ops-vm-3");
+
+      launch(h, "token-gated005", KEEP_RUNNING);
+      await until(() => (of(h, "BU", "count").length >= 12 ? true : undefined));
+
+      expect(storeOf(h, "BU")).toMatchObject({
+        ok: true,
+        statuses: { blocked: { "ops-vm-3": 1 } },
+      });
+      expect(of(h, "OPS", "count")).toHaveLength(4);
+    });
+
+    it("should name a store whose head and counts cannot be read as it did before the head was read", async () => {
+      const h = host(STORES);
+      writeFileSync(join(h.root, "BU", "fail"), "");
+      register(h, "ops-vm-3");
+
+      launch(h, "token-gated006", KEEP_RUNNING);
+      await until(() => (of(h, "BU", "count").length >= 8 ? true : undefined));
+
+      expect(storeOf(h, "BU")).toMatchObject({
+        ok: false,
+        error: "exit 1, Error: database is locked",
+      });
+    });
   });
 
   describe("board snapshots (T-1B.4, T-1B.8)", () => {
@@ -742,7 +865,7 @@ describe("the host refresher", { timeout: 30_000 }, () => {
       const ops = snapshot(h).stores.find((store: { name: string }) => store.name === "OPS");
       expect(ops.statuses.open).toEqual({ "ops-vm-3": 2 });
       expect(existsSync(join(h.state, "wake", "_marker.json"))).toBe(false);
-      expect(calls(h).filter((call) => call.cwd === join(h.root, "BU"))).toHaveLength(4);
+      expect(calls(h).filter((call) => call.cwd === join(h.root, "BU"))).toHaveLength(5);
     });
 
     it("should read the main tree's counts and the worktree's board again on a wake marker from a linked worktree", async () => {
@@ -1011,7 +1134,7 @@ process.stdout.write(JSON.stringify({ ...payload, fingerprint }) + "\\n");
         current(h) !== undefined && (current(h)?.beatAt ?? 0) > 0 ? true : undefined,
       );
       await until(() =>
-        calls(h).filter((call) => call.args[0] === "count").length >= 8 ? true : undefined,
+        calls(h).filter((call) => call.args[0] === "vc").length >= 2 ? true : undefined,
       );
 
       expect(h.heldCalls()).toEqual([]);
