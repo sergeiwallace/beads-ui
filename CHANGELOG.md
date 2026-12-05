@@ -8,6 +8,15 @@ documentation.
 
 ## [Unreleased]
 
+## [0.28.2]
+
+### Fixed
+
+- The host refresher no longer counts every store on every beat. It reads each store's Dolt head
+  first and counts the store again only when the head moved; while the head stands still it keeps
+  the counts and counts the done windows again every 10 minutes, so a closed issue still leaves
+  them. For 12 stores of which one changed, a beat now starts 16 `bd` processes instead of 48.
+
 ## [0.26.7]
 
 ### Fixed
