@@ -105,6 +105,13 @@ before it serves. Measured on a 16-core host at a load average near 50 (2026-11-
 current build the Board showed its cards 5.0 seconds after the command started; with a rebuild,
 9.8 seconds. The end-to-end suite holds the Board to 10 seconds (`apps/web/e2e/run.spec.ts`).
 
+The build runs as its own Node process, and the server waits for it to exit. The build takes
+close to 1 GiB while it runs, and that memory goes back to the host when it ends. When the server
+ran the build itself, it kept about 1.1 GiB after the build, and the host moved most of it to
+swap. `node scripts/measure-web-start-memory.mjs` starts the server in a capped systemd user scope
+with a stale client, loads the Board once and prints the scope's memory figures. It fails when
+the server holds 400 MiB or more.
+
 The server defaults to `127.0.0.1` and refuses a non-loopback `[web] host` setting. It also
 refuses to start if required `[auth]` values are missing or invalid, or a credential file is
 unreadable or has permissions other than 0600. For remote access, use
