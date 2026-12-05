@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -13,6 +15,11 @@ import { installServiceMain, SERVICE_USAGE } from "./service.ts";
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_DIR = join(APP_DIR, "..", "..");
 export const CLIENT_DIR = join(APP_DIR, "dist", "client");
+const VITE_CLI = join(
+  dirname(createRequire(import.meta.url).resolve("vite/package.json")),
+  "bin",
+  "vite.js",
+);
 
 /** What the client bundle is built from; a newer file than the bundle rebuilds it at start. */
 const CLIENT_SOURCES = [
@@ -57,8 +64,13 @@ async function ensureClient(buildId: string | undefined): Promise<void> {
   const previous = await readFile(stamp, "utf8").catch(() => undefined);
   if (built !== 0 && built >= sources && (buildId === undefined || previous === buildId)) return;
   process.stderr.write("beads-ui web: building the client...\n");
-  const { build } = await import("vite");
-  await build({ configFile: join(APP_DIR, "vite.config.ts"), logLevel: "warn" });
+  const child = spawn(
+    process.execPath,
+    [VITE_CLI, "build", "--config", join(APP_DIR, "vite.config.ts"), "--logLevel", "warn"],
+    { cwd: APP_DIR, stdio: ["ignore", 2, 2] },
+  );
+  const [code, signal] = await once(child, "exit");
+  if (code !== 0) throw new Error(`the client build exited with ${signal ?? code}`);
   await writeFile(stamp, buildId ?? "");
 }
 
