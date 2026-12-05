@@ -66,33 +66,42 @@ async function boxOf(locator: Locator) {
   return box;
 }
 
-async function expectOneRow(page: Page) {
+async function measureBar(page: Page) {
   const bar = page.getByRole("banner");
   const barBox = await boxOf(bar);
   const controls = bar.locator("button, select, a, [role=status]");
-  const tallest = Math.max(
-    ...(await controls.evaluateAll((elements) =>
-      elements
-        .filter((element) => element.getBoundingClientRect().height > 0)
-        .map((element) => element.getBoundingClientRect().height),
-    )),
+  return controls.evaluateAll(
+    (elements, bottom) => {
+      const heights = elements
+        .map((element) => element.getBoundingClientRect().height)
+        .filter((height) => height > 0);
+      return {
+        tallerThanOneRow: bottom.height >= Math.max(...heights) * 2,
+        below: elements
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return (
+              rect.height > 0 &&
+              getComputedStyle(element).visibility !== "hidden" &&
+              rect.bottom > bottom.edge
+            );
+          })
+          .map((element) => element.textContent?.trim() || element.getAttribute("aria-label")),
+      };
+    },
+    { height: barBox.height, edge: barBox.y + barBox.height + 1 },
   );
-  expect.soft(barBox.height, "the bar is one row of controls tall").toBeLessThan(tallest * 2);
-  const below = await controls.evaluateAll(
-    (elements, bottom) =>
-      elements
-        .filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return (
-            rect.height > 0 &&
-            getComputedStyle(element).visibility !== "hidden" &&
-            rect.bottom > bottom
-          );
-        })
-        .map((element) => element.textContent?.trim() || element.getAttribute("aria-label")),
-    barBox.y + barBox.height + 1,
-  );
-  expect.soft(below, "no control sits below the bar's first row").toEqual([]);
+}
+
+/** The bar re-flows its controls into More as the width settles, so it is read until it holds still. */
+async function expectOneRow(page: Page) {
+  await expect
+    .configure({ soft: true })
+    .poll(() => measureBar(page), {
+      message: "the bar is one row of controls tall with no control below its first row",
+      timeout: 5_000,
+    })
+    .toEqual({ tallerThanOneRow: false, below: [] });
 }
 
 for (const cell of CELLS) {
