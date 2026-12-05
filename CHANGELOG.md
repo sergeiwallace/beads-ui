@@ -8,6 +8,14 @@ documentation.
 
 ## [Unreleased]
 
+### Fixed
+
+- The web server no longer keeps about 1 GiB of memory after a start that rebuilds the client.
+  The start ran the Vite build inside the server, and the build's native memory stayed in the
+  process for its whole life, mostly in swap. The build now runs as its own process. Measured
+  after a rebuilding start and one Board load, the server's peak resident memory went from
+  1130 MiB to 172 MiB.
+
 ## [0.28.2]
 
 ### Fixed
