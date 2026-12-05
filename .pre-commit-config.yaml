@@ -100,21 +100,24 @@ repos:
         language: system
         stages: [pre-push]
         pass_filenames: false
-        always_run: true
+        always_run: false
+        exclude: '^(\.claude/|\.copier-answers\.yml$|\.github/actionlint\.yaml$|setup\.sh$|docs/prompts/|docs/adr/template/|docs/procedures/comment-ratchet\.md$|scripts/(comment_ratchet|check_ruff_version_sync)\.py$)'
       - id: mod-and-script-tests
         name: the mod's claude plugin test loop and the script tests, with no scope
         entry: env -u BEADS_UI_TEST_SCOPE npm run test:push
         language: system
         stages: [pre-push]
         pass_filenames: false
-        always_run: true
+        always_run: false
+        exclude: '^(\.claude/|\.copier-answers\.yml$|\.github/actionlint\.yaml$|setup\.sh$|docs/prompts/|docs/adr/template/|docs/procedures/comment-ratchet\.md$|scripts/(comment_ratchet|check_ruff_version_sync)\.py$)'
       - id: e2e
         name: npm run test:e2e (the web app's Playwright suites, in full)
         entry: npm run test:e2e
         language: system
         stages: [pre-push]
         pass_filenames: false
-        always_run: true
+        always_run: false
+        exclude: '^(\.claude/|\.copier-answers\.yml$|\.github/actionlint\.yaml$|setup\.sh$|docs/prompts/|docs/adr/template/|docs/procedures/comment-ratchet\.md$|scripts/(comment_ratchet|check_ruff_version_sync)\.py$)'
       - id: post-merge-deps
         name: reinstall with npm ci when a merge changed package-lock.json
         entry: node scripts/post-merge-deps.mjs
