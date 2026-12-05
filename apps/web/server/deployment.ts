@@ -45,8 +45,9 @@ async function command(
     ).stdout.trim();
   } catch (error) {
     const { code, killed } = error as { code?: string | number; killed?: boolean };
-    throw new Error(
-      `${file} ${args[0]} failed (${killed ? "timeout" : (code ?? "unknown error")})`,
+    throw Object.assign(
+      new Error(`${file} ${args[0]} failed (${killed ? "timeout" : (code ?? "unknown error")})`),
+      { code },
     );
   }
 }
@@ -125,14 +126,19 @@ function tailscaleRoutes(text: string, port: number) {
   return { serve, publicRoutes, funnelKeys };
 }
 
+type Skip = { skip: string };
+const SKIP_SERVE: Skip = { skip: "[web] tailscale_serve = false" };
+const SKIP_ABSENT: Skip = { skip: "[web] tailscale_serve = false and no tailscale binary" };
+
 async function doctor(
   cwd: string,
   port: number,
   host: string,
+  tailscaleServe: boolean,
   expected = gitHead(cwd),
   health = probe(healthUrl(host, port), 2, 0.2),
 ): Promise<number> {
-  const checks: [string, () => Promise<string | boolean>][] = [
+  const checks: [string, () => Promise<string | boolean | Skip>][] = [
     [
       "service active",
       async () =>
@@ -141,7 +147,9 @@ async function doctor(
     [
       "listener loopback only",
       async () => {
+        await health.catch(() => undefined);
         const output = await command(cwd, "ss", ["-H", "-ltn", `sport = :${port}`]);
+        if (output === "") return `no listener on port ${port}`;
         const listeners = output.split("\n").map((line) => line.split(/\s+/)[3]);
         return listeners.every((address) => {
           const hostname = address?.slice(0, address.lastIndexOf(":")).replace(/^\[|\]$/g, "");
@@ -180,23 +188,28 @@ async function doctor(
       funnel.publicRoutes.length > 0 ||
       serve.serve.some((endpoint) => funnel.funnelKeys.has(endpoint));
     rows.push(
-      ["Tailscale Serve /beads tailnet only", serve.serve.length > 0 && !publicMount],
+      [
+        "Tailscale Serve /beads tailnet only",
+        tailscaleServe ? serve.serve.length > 0 && !publicMount : SKIP_SERVE,
+      ],
       ["Tailscale Funnel /beads off", !publicMount || "Funnel is enabled for beads"],
     );
   } catch (error) {
+    const absent = !tailscaleServe && (error as { code?: unknown }).code === "ENOENT";
     const message =
       error instanceof SyntaxError ? "invalid Tailscale status JSON" : (error as Error).message;
     rows.push(
-      ["Tailscale Serve /beads tailnet only", message],
-      ["Tailscale Funnel /beads off", message],
+      ["Tailscale Serve /beads tailnet only", absent ? SKIP_SERVE : message],
+      ["Tailscale Funnel /beads off", absent ? SKIP_ABSENT : message],
     );
   }
   for (const [label, result] of rows) {
-    process.stdout.write(
-      `${result === true ? "PASS" : "FAIL"} ${label}${typeof result === "string" ? `: ${result}` : ""}\n`,
-    );
+    const verdict = result === true ? "PASS" : typeof result === "object" ? "SKIP" : "FAIL";
+    const detail =
+      typeof result === "boolean" ? "" : `: ${typeof result === "object" ? result.skip : result}`;
+    process.stdout.write(`${verdict} ${label}${detail}\n`);
   }
-  return rows.every(([, result]) => result === true) ? 0 : 1;
+  return rows.every(([, result]) => result === true || typeof result === "object") ? 0 : 1;
 }
 
 async function proveCandidate(cwd: string, revision: string, config: WebConfig): Promise<void> {
@@ -337,7 +350,14 @@ async function update(
           Math.min(current.serviceProbeTimeoutSeconds, MAX_HEALTH_SECONDS),
           current.serviceProbeIntervalSeconds,
         );
-        const result = await doctor(cwd, port, host, Promise.resolve(next), health);
+        const result = await doctor(
+          cwd,
+          port,
+          host,
+          current.tailscaleServe,
+          Promise.resolve(next),
+          health,
+        );
         if (result !== 0) throw new Error("post-restart doctor failed");
         outcome = "updated";
       }
@@ -384,5 +404,5 @@ export async function deploymentMain(
   }
   return action === "update"
     ? update(cwd, checkout, env, port, config)
-    : doctor(cwd, port, config.host ?? LOOPBACK);
+    : doctor(cwd, port, config.host ?? LOOPBACK, config.tailscaleServe);
 }

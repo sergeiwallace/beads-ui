@@ -205,7 +205,12 @@ web service, waits for `/healthz`, and runs the checks from `beads-ui-web doctor
 `beads-ui-web doctor [--port <n>]` from the main checkout to verify the active systemd unit,
 loopback listener, served revision, tailnet-only Tailscale Serve mount at `/beads`, and Funnel
 status. Doctor returns a nonzero status if any check fails, including when Tailscale is unavailable.
-Both commands default to `[web] port` or 4810 when called by hand.
+The listener check waits for the health probe first, and says `no listener on port <n>` when
+nothing listens there. On a host reached without Tailscale, set `[web] tailscale_serve = false` in
+your own file: doctor then reports the Serve check as `SKIP`, and also the Funnel check when no
+`tailscale` binary is installed. With a binary present it still fails a public Funnel. A `SKIP`
+does not fail doctor or the update. Both commands default to `[web] port` or 4810 when called by
+hand.
 
 Update records the old revision, new revision, result, and UTC time in `update.log` in the web
 state directory. Follow timer runs with `journalctl --user -u beads-ui-web-update.service`.
@@ -372,6 +377,7 @@ bd_queue_wait_seconds = 60  # how long a bd call waits for its store's earlier c
 bd_call_timeout_seconds = 10  # how long one bd call may run before it answers a timeout; read at each call
 service_probe_timeout_seconds = 60   # how long install-service --enable waits for /healthz; read when it runs
 service_probe_interval_seconds = 1   # the wait between its probes; read when it runs
+tailscale_serve = true # in your own file only; false on a host doctor should not check for Serve
 
 [views]
 rank = true            # the web app's default; false keeps columns sorted
@@ -394,8 +400,9 @@ receivers = ["team-*"] # the session names an owner change may pick; `*` matches
 command = ["held_cli.py"]   # the held store's tool, for a held item's detail
 ```
 
-`[handoff]` and `[review]` come from your own file alone, as `[queue]` does: a repository's file
-cannot widen who receives its tasks or name a command for the server to run. Without
+`[handoff]`, `[review]` and `[web] tailscale_serve` come from your own file alone, as `[queue]`
+does: a repository's file cannot widen who receives its tasks, name a command for the server to
+run, or turn off a doctor check. Without
 `[handoff] receivers`, every live session the queue's registry holds may be picked. Without
 `[review] command`, a held item's detail says held items are not read.
 

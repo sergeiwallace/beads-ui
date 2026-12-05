@@ -145,6 +145,12 @@ afterEach(async () => {
 
 const log = () => readFile(join(root, "state", "beads-ui", "web", "update.log"), "utf8");
 
+const withoutServe = () =>
+  writeFile(
+    join(root, "config", "beads-ui", "beads-ui.toml"),
+    hostConfig({ extra: "[web]\ntailscale_serve = false\n" }),
+  );
+
 describe("beads-ui-web deployment", () => {
   it("should validate, fast-forward, reinstall and restart when behind with a lockfile change", async () => {
     const result = await main(["update"], { LOCK_DIFF: "package-lock.json" });
@@ -226,5 +232,35 @@ describe("beads-ui-web deployment", () => {
     expect(result.stdout).toContain(
       "FAIL Tailscale Serve /beads tailnet only: tailscale serve failed (ENOENT)",
     );
+  });
+
+  it("should skip the Tailscale checks on a host configured without Serve and no tailscale binary", async () => {
+    await withoutServe();
+    await rename(join(root, "bin", "tailscale"), join(root, "disabled-tailscale"));
+    const result = await main(["doctor"], { PATH: join(root, "bin") });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      "SKIP Tailscale Serve /beads tailnet only: [web] tailscale_serve = false\n",
+    );
+    expect(result.stdout).toContain(
+      "SKIP Tailscale Funnel /beads off: [web] tailscale_serve = false and no tailscale binary\n",
+    );
+  });
+
+  it("should still fail a public Funnel on a host configured without Serve", async () => {
+    await withoutServe();
+    const result = await main(["doctor"], { FUNNEL: "true" });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("SKIP Tailscale Serve /beads tailnet only");
+    expect(result.stdout).toContain(
+      "FAIL Tailscale Funnel /beads off: Funnel is enabled for beads",
+    );
+  });
+
+  it("should name a missing listener rather than call it non-loopback", async () => {
+    await fake("ss", "true");
+    const result = await main(["doctor"]);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(`FAIL listener loopback only: no listener on port ${port}`);
   });
 });
