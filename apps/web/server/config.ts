@@ -57,6 +57,7 @@ export interface WebConfig extends BeadsUiConfig {
   serviceProbeTimeoutSeconds: number;
   /** `[web] service_probe_interval_seconds`: the wait between probes; DEFAULT_PROBE_INTERVAL_SECONDS when unset. */
   serviceProbeIntervalSeconds: number;
+  tailscaleServe: boolean;
   /** The file the settings came from, or undefined when no candidate exists. */
   source?: string;
   /** One line per setting the file got wrong; the default stands for each. */
@@ -130,6 +131,7 @@ export async function readWebConfig(repoRoot: string, env: ConfigEnv): Promise<W
     bdCallTimeoutSeconds: DEFAULT_BD_CALL_TIMEOUT_SECONDS,
     serviceProbeTimeoutSeconds: DEFAULT_PROBE_TIMEOUT_SECONDS,
     serviceProbeIntervalSeconds: DEFAULT_PROBE_INTERVAL_SECONDS,
+    tailscaleServe: true,
     problems: [
       ...base.problems,
       ...rank.problems,
@@ -177,6 +179,9 @@ export async function readWebConfig(repoRoot: string, env: ConfigEnv): Promise<W
   const review = resolveReview(userText);
   config.problems.push(...review.problems);
   if (review.command !== undefined) config.reviewCommand = review.command;
+  const tailscale = resolveTailscaleServe(userText);
+  config.problems.push(...tailscale.problems);
+  if (tailscale.serve !== undefined) config.tailscaleServe = tailscale.serve;
   if (found !== undefined) config.source = found[0];
   return config;
 }
@@ -258,3 +263,24 @@ export function resolveHandoff(text: string | undefined): {
 
 export const isLoopback = (host: string): boolean =>
   host === LOOPBACK || host === "localhost" || host === "::1";
+
+export function resolveTailscaleServe(text: string | undefined): {
+  serve?: boolean;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  if (text === undefined) return { problems };
+  const parsed = parseToml(text);
+  if (!parsed.ok) return { problems };
+  const table = parsed.value.web;
+  if (typeof table !== "object" || table === null || Array.isArray(table)) return { problems };
+  const value = (table as Record<string, unknown>).tailscale_serve;
+  if (value === undefined) return { problems };
+  if (typeof value !== "boolean") {
+    problems.push(
+      `web.tailscale_serve must be true or false, not ${JSON.stringify(value)}; using true`,
+    );
+    return { problems };
+  }
+  return { serve: value, problems };
+}
