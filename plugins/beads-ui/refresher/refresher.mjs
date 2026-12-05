@@ -70,6 +70,7 @@ const { parseStoreInventory, STORE_INVENTORY_FILE } = await import("../core/src/
 const COUNT_TIMEOUT_MS = 8_000;
 /** A board read lists every open issue: more time and room than a count. */
 const BOARD_TIMEOUT_MS = 30_000;
+const DONE_REFRESH_MS = 600_000;
 /**
  * Every read of a beat, and of a wake, ends within this of its start, and the snapshot is written
  * then with what answered. Beats start BEAT_MS apart, so two snapshots are at most 88 s apart:
@@ -92,6 +93,7 @@ const NUMBER_FLAGS = [
   "wake-ms",
   "pause-ms",
   "cycle-ms",
+  "done-ms",
 ];
 
 /** The command and its `--name value` options; the timings exist so tests can run in seconds. */
@@ -357,17 +359,57 @@ function count(store, argv, deadline, timeout = COUNT_TIMEOUT_MS, maxBuffer = 4 
   });
 }
 
+async function readHead(store, deadline) {
+  const at = Date.now();
+  const ran = await count(store, headArgv(), deadline);
+  return { at, ran, commit: ran.ok ? parseHead(ran.stdout) : undefined };
+}
+
 /**
  * One store's counts by owner for every done window asked for, by `deadline`: a store with a read
- * left unanswered then is marked unread. Undefined once `holds` fails.
+ * left unanswered then is marked unread. While `head` is the commit `known` was counted at, the
+ * status counts are kept and only `readAt` moves; the done windows are counted again once
+ * `doneMs` has passed since they were or the windows asked for changed. Without a head, every
+ * count is read. Undefined once `holds` fails.
  */
-async function countStore(store, windows, holds, deadline) {
-  const answers = [];
-  for (const read of storeReads(windows, Date.now())) {
-    if (!holds()) return undefined;
-    answers.push({ key: read.key, ...(await count(store, read.argv, deadline)) });
+async function countStore(store, windows, holds, deadline, head, known, doneMs) {
+  const doneAt = Date.now();
+  const reads = storeReads(windows, doneAt);
+  const doneReads = reads.filter((read) => read.key.startsWith("done:"));
+  const spans = doneReads.map((read) => read.key.slice("done:".length));
+  const named = { name: store.name, path: store.path };
+  const run = async (list) => {
+    const answers = [];
+    for (const read of list) {
+      if (!holds()) return undefined;
+      answers.push({ key: read.key, ...(await count(store, read.argv, deadline)) });
+    }
+    return answers;
+  };
+  const kept =
+    head.commit !== undefined && known?.value.ok === true && known.head === head.commit
+      ? known
+      : undefined;
+  if (kept === undefined) {
+    const answers = await run(reads);
+    if (answers === undefined) return undefined;
+    return { value: storeSnapshotOf(named, answers, Date.now()), head: head.commit, doneAt };
   }
-  return storeSnapshotOf({ name: store.name, path: store.path }, answers, Date.now());
+  const due =
+    head.at - kept.doneAt >= doneMs || spans.some((span) => kept.value.done[span] === undefined);
+  if (!due) {
+    const done = Object.fromEntries(spans.map((span) => [span, kept.value.done[span]]));
+    return { ...kept, value: { ...kept.value, done, readAt: head.at } };
+  }
+  const answers = await run(doneReads);
+  if (answers === undefined) return undefined;
+  const recounted = storeSnapshotOf(named, answers, head.at);
+  if (!recounted.ok) return { value: recounted, head: undefined, doneAt };
+  return {
+    value: { ...recounted, statuses: kept.value.statuses },
+    head: head.commit,
+    doneAt,
+  };
 }
 
 /** Runs `tasks` at most `limit` at a time; false, starting no more, once one answers false. */
@@ -402,13 +444,11 @@ const parseJson = (text) => {
  * lease check, made just before the write; undefined means it failed and nothing was written. A
  * read the cycle's `deadline` cuts short keeps `known` as it was, its `checkedAt` unmoved.
  */
-async function readBoard(store, known, dir, token, writable, inherited, deadline) {
-  const checkedAt = Date.now();
+async function readBoard(store, known, dir, token, writable, inherited, deadline, shared) {
+  const { at: checkedAt, ran: head, commit } = shared ?? (await readHead(store, deadline));
   const failed = (error) => ({ path: store.path, ok: false, checkedAt, error });
-  const head = await count(store, headArgv(), deadline);
   if (head.unread === true) return known ?? failed(UNREAD);
   if (!head.ok) return failed(`bd vc status failed (${head.error})`);
-  const commit = parseHead(head.stdout);
   if (commit === undefined) return failed("bd vc status named no commit");
   const file = boardFileName(store.path);
   const path = join(dir, BOARDS_DIR, token, file);
@@ -598,9 +638,11 @@ function seed(snapshotPath, ownPath, token, now) {
 }
 
 /** Keeps `value` for `path` unless the map holds one whose reads began later. */
-function keepNewer(map, path, value, startedAt) {
+function keepNewer(map, path, value, startedAt, extra = {}) {
   const held = map.get(path);
-  if (held === undefined || held.startedAt <= startedAt) map.set(path, { value, startedAt });
+  if (held === undefined || held.startedAt <= startedAt) {
+    map.set(path, { ...extra, value, startedAt });
+  }
 }
 
 /** The sessions registered in the last SESSION_LIVE_MS; older files past a day are removed. */
@@ -690,6 +732,7 @@ async function run(options) {
 
   const pauseMs = options["pause-ms"] ?? 0;
   const cycleMs = options["cycle-ms"] ?? CYCLE_MS;
+  const doneMs = options["done-ms"] ?? DONE_REFRESH_MS;
   const staleMs = options["stale-ms"] ?? LEASE_DEAD_MS;
   const wakeDir = join(dir, WAKE_DIR);
   mkdirSync(join(dir, BOARDS_DIR, token), { recursive: true });
@@ -718,7 +761,7 @@ async function run(options) {
     );
     if (old.ok && old.value.error === undefined) review = old.value;
   }
-  const boardOf = (store, deadline) =>
+  const boardOf = (store, deadline, head) =>
     readBoard(
       store,
       boards.get(store.path)?.value,
@@ -727,6 +770,7 @@ async function run(options) {
       writable,
       inherited.get(store.path),
       deadline,
+      head,
     );
   let storeList = [];
   let boardList = [];
@@ -776,12 +820,16 @@ async function run(options) {
   /** Reads one store's counts, and its board when a pane reads it; false once the lease is lost. */
   const readStore = async (store, withBoard, deadline) => {
     const startedAt = Date.now();
-    const counted = await countStore(store, windows, holds, deadline);
+    if (!holds()) return false;
+    const head = await readHead(store, deadline);
+    const known = counts.get(store.path);
+    const counted = await countStore(store, windows, holds, deadline, head, known, doneMs);
     if (counted === undefined) return false;
-    keepNewer(counts, store.path, counted, startedAt);
+    const { value, ...gate } = counted;
+    keepNewer(counts, store.path, value, startedAt, gate);
     if (!withBoard) return holds();
     if (!holds()) return false;
-    const entry = await boardOf(store, deadline);
+    const entry = await boardOf(store, deadline, head);
     if (entry === undefined) return false;
     keepNewer(boards, store.path, entry, startedAt);
     return holds();
