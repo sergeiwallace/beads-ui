@@ -14,12 +14,12 @@ import { screens } from "./screens/index.ts";
 export const TABS: readonly { screen: string; label: string }[] = [
   { screen: "board", label: "Board" },
   { screen: "backlog", label: "Backlog" },
+  { screen: "sprints", label: "Sprints" },
   { screen: "roadmap", label: "Roadmap" },
   { screen: "analytics", label: "Analytics" },
-  { screen: "sessions", label: "Sessions" },
   { screen: "review", label: "Review" },
-  { screen: "sprints", label: "Sprints" },
   { screen: "queue", label: "Queue" },
+  { screen: "sessions", label: "Sessions" },
 ];
 
 export const navLink = (label: string) => (page: Page) =>

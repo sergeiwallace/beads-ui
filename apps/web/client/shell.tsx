@@ -1,26 +1,32 @@
 import {
   ChartGantt,
   ChartLine,
-  Command,
+  CircleHelp,
+  CircleUser,
   Ellipsis,
   Inbox,
   ListOrdered,
   ListTodo,
   type LucideIcon,
   Palette,
+  Search,
   SquareKanban,
   Timer,
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -31,6 +37,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -61,6 +68,23 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   queue: ListOrdered,
 };
 
+export interface ViewGroup {
+  label: string;
+  views: readonly ViewLink[];
+}
+
+export interface StoreChoice {
+  repositories: readonly string[];
+  value: string | undefined;
+  fallback: string;
+  onChange: (store: string | undefined) => void;
+}
+
+export const REFRESH_EVENT = "beads-ui:refresh";
+
+const USAGE_GUIDE =
+  "https://github.com/sergeiwallace/beads-ui/blob/main/docs/procedures/web-run.md";
+
 const HEADING_WAIT_MS = 10_000;
 
 export function focusDestination(): HTMLElement | null {
@@ -84,8 +108,84 @@ export function focusDestination(): HTMLElement | null {
   return focusable(main);
 }
 
-export function AppSidebar({ views }: { views: readonly ViewLink[] }) {
+function StorePicker({ store }: { store: StoreChoice }) {
+  return (
+    <div className="px-2 pb-1 group-data-[collapsible=icon]:hidden">
+      {store.repositories.length === 0 ? (
+        <span
+          className="app-store block min-w-0 truncate text-sm"
+          title="The Beads stores this server reads"
+        >
+          {store.fallback}
+        </span>
+      ) : (
+        <select
+          className="bu-select app-store w-full min-w-0 truncate pointer-coarse:min-h-11"
+          aria-label="Store"
+          title="The Beads stores this server reads"
+          value={store.value ?? ""}
+          onChange={(event) => store.onChange(event.target.value || undefined)}
+        >
+          <option value="">All stores</option>
+          {store.repositories.map((repository) => (
+            <option key={repository} value={repository}>
+              {repository}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+function ViewLinks({ group }: { group: ViewGroup }) {
   const { onNavigate } = useSidebar();
+  const labelId = useId();
+  return (
+    <SidebarGroup role="group" aria-labelledby={labelId}>
+      <SidebarGroupLabel id={labelId}>{group.label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {group.views.map((entry) => {
+            const Icon = ICONS[entry.view] ?? SquareKanban;
+            return (
+              <SidebarMenuItem key={entry.view}>
+                <SidebarMenuButton
+                  isActive={entry.current}
+                  tooltip={entry.label}
+                  render={
+                    <a
+                      href={entry.href}
+                      aria-current={entry.current ? "page" : undefined}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                          return;
+                        event.preventDefault();
+                        onNavigate();
+                        entry.go();
+                      }}
+                    />
+                  }
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{entry.label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+export function AppSidebar({
+  groups,
+  store,
+}: {
+  groups: readonly ViewGroup[];
+  store: StoreChoice;
+}) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -99,44 +199,10 @@ export function AppSidebar({ views }: { views: readonly ViewLink[] }) {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Views">
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {views.map((entry) => {
-                  const Icon = ICONS[entry.view] ?? SquareKanban;
-                  return (
-                    <SidebarMenuItem key={entry.view}>
-                      <SidebarMenuButton
-                        isActive={entry.current}
-                        tooltip={entry.label}
-                        render={
-                          <a
-                            href={entry.href}
-                            aria-current={entry.current ? "page" : undefined}
-                            onClick={(event) => {
-                              if (
-                                event.metaKey ||
-                                event.ctrlKey ||
-                                event.shiftKey ||
-                                event.button !== 0
-                              )
-                                return;
-                              event.preventDefault();
-                              onNavigate();
-                              entry.go();
-                            }}
-                          />
-                        }
-                      >
-                        <Icon aria-hidden="true" />
-                        <span>{entry.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          <StorePicker store={store} />
+          {groups.map((group) => (
+            <ViewLinks key={group.label} group={group} />
+          ))}
         </nav>
       </SidebarContent>
     </Sidebar>
@@ -152,10 +218,27 @@ export interface BarAction {
 export function OverflowActions({ actions }: { actions: readonly BarAction[] }) {
   const { row, hidden } = useOverflowItems(actions.map((action) => action.id));
   const overflowed = actions.filter((action) => hidden.has(action.id));
+  const rowElement = useRef<HTMLDivElement | null>(null);
+  const more = useRef<HTMLButtonElement | null>(null);
+  const lastFocused = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    const moved = [...hidden].some((id) => {
+      const item = rowElement.current?.querySelector(`[${OVERFLOW_ITEM}="${CSS.escape(id)}"]`);
+      return item?.contains(active) === true || (lost && lastFocused.current === id);
+    });
+    if (!moved) return;
+    lastFocused.current = undefined;
+    more.current?.focus();
+  }, [hidden]);
   return (
     <>
       <div
-        ref={row}
+        ref={(node) => {
+          rowElement.current = node;
+          row(node);
+        }}
         className="flex h-(--bar-control) min-w-0 flex-1 flex-row-reverse flex-wrap content-start items-center gap-2 overflow-hidden"
       >
         {actions.map((action) => {
@@ -168,6 +251,12 @@ export function OverflowActions({ actions }: { actions: readonly BarAction[] }) 
               aria-hidden={out ? true : undefined}
               inert={out}
               className="flex h-(--bar-control) shrink-0 items-center data-overflowed:invisible"
+              onFocus={() => {
+                lastFocused.current = action.id;
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget !== null) lastFocused.current = undefined;
+              }}
             >
               {action.bar}
             </div>
@@ -177,6 +266,7 @@ export function OverflowActions({ actions }: { actions: readonly BarAction[] }) 
       {overflowed.length > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger
+            ref={more}
             render={
               <Button
                 variant="ghost"
@@ -199,9 +289,9 @@ export function OverflowActions({ actions }: { actions: readonly BarAction[] }) 
   );
 }
 
-export function useAppearanceAction(): BarAction {
+export function useAppearanceChoices(): ReactNode {
   const [palette, setPalette] = useState(readPalette);
-  const choices = (
+  return (
     <DropdownMenuRadioGroup
       aria-label="Appearance"
       value={palette}
@@ -218,53 +308,92 @@ export function useAppearanceAction(): BarAction {
       ))}
     </DropdownMenuRadioGroup>
   );
-  const label = (
-    <>
-      <Palette aria-hidden="true" />
-      Appearance
-    </>
-  );
-  return {
-    id: "appearance",
-    bar: (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant="ghost" size="sm" className="pointer-coarse:min-h-11" />}
-        >
-          {label}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">{choices}</DropdownMenuContent>
-      </DropdownMenu>
-    ),
-    menu: (
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent side="left">{choices}</DropdownMenuSubContent>
-      </DropdownMenuSub>
-    ),
-  };
 }
 
-export function CommandsButton({ onOpen }: { onOpen: () => void }) {
+export function SearchButton({ onOpen }: { onOpen: (query: string) => void }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             aria-keyshortcuts="Control+K Meta+K"
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            onClick={onOpen}
+            className="shrink-0 justify-start text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 @3xl/bar:min-w-56"
+            onClick={() => onOpen("")}
+            onKeyDown={(event) => {
+              if (event.key.length !== 1 || event.key === " ") return;
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              event.preventDefault();
+              onOpen(event.key);
+            }}
           />
         }
       >
-        <Command aria-hidden="true" />
-        <span className="sr-only @3xl/bar:not-sr-only">Commands</span>
-        <kbd className="hidden font-mono text-xs text-muted-foreground @3xl/bar:inline">Ctrl K</kbd>
+        <Search aria-hidden="true" />
+        <span className="sr-only @3xl/bar:not-sr-only @3xl/bar:flex-1 @3xl/bar:text-left">
+          Search
+        </span>
+        <kbd className="hidden font-mono text-xs @3xl/bar:inline">Ctrl K</kbd>
       </TooltipTrigger>
-      <TooltipContent>Commands (Ctrl K)</TooltipContent>
+      <TooltipContent>Search views, stores, issues and commands (Ctrl K)</TooltipContent>
     </Tooltip>
+  );
+}
+
+export function AccountMenu({
+  appearance,
+  onSearch,
+  shortcut,
+}: {
+  appearance: ReactNode;
+  onSearch: () => void;
+  shortcut: { label: string; run: () => void };
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Account"
+            className="shrink-0 pointer-coarse:size-11"
+          />
+        }
+      >
+        <CircleUser aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label="Account" className="w-auto min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>No sign-in: your tailnet controls access</DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Palette aria-hidden="true" />
+            Appearance
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent side="left">{appearance}</DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <CircleHelp aria-hidden="true" />
+            Help
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent side="left">
+            <DropdownMenuItem onClick={onSearch}>
+              Search and commands
+              <DropdownMenuShortcut>Ctrl K</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={shortcut.run}>{shortcut.label}</DropdownMenuItem>
+            <DropdownMenuItem render={<a href={USAGE_GUIDE} target="_blank" rel="noreferrer" />}>
+              Usage guide
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
