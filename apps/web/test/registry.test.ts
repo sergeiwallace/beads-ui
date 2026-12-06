@@ -235,6 +235,19 @@ describe("reading every open store", () => {
       expect.objectContaining({ repository: "beta", ok: false }),
     ]);
   });
+
+  it("should name the store that could not be read, never claim no store holds it, when an issue is asked for without its store", async () => {
+    await allow(["alpha", "beta"]);
+    const failing = await scriptedBd(
+      `[ "$DIR" = ${shQuote(store("beta").dir)} ] && { echo "Error: database is locked" >&2; exit 1; }`,
+    );
+    cleanup.push(failing.remove);
+    const started = await start(elsewhere, { bdEnv: failing.env });
+
+    const shown = await get(started, "/api/issues/alpha-nothere");
+    expect(shown.status).toBe(502);
+    expect(shown.body.error).toMatchObject({ kind: "failed", repository: "beta" });
+  });
 });
 
 describe("writing to an issue's own store", () => {

@@ -511,6 +511,7 @@ interface DetailRead {
   error?: ReadFailure;
   /** The store a failed read names, so the failure does not wait on the board read to name it. */
   failedIn?: string;
+  holders?: string[];
 }
 
 function useIssue(ref: IssueRef | undefined): [DetailRead | undefined, () => Promise<void>] {
@@ -542,6 +543,9 @@ function useIssue(ref: IssueRef | undefined): [DetailRead | undefined, () => Pro
               message: failure?.message ?? String(error),
             },
             ...(failure?.repository === undefined ? {} : { failedIn: failure.repository }),
+            ...(failure?.kind === "several-stores" && failure.repositories !== undefined
+              ? { holders: failure.repositories }
+              : {}),
           });
         }
         done();
@@ -682,6 +686,24 @@ function ReadState({ read }: { read: ViewRead<unknown> }) {
   return null;
 }
 
+function StoreChooser({ id, stores }: { id: string; stores: readonly string[] }) {
+  return (
+    <article className="bu-detail" aria-labelledby="bu-store-chooser">
+      <h1 id="bu-store-chooser" className="bu-detail-title">
+        {id} is in {stores.length} open stores
+      </h1>
+      <p>Choose the store to open it in.</p>
+      <ul aria-label={`Stores holding ${id}`}>
+        {stores.map((store) => (
+          <li key={store}>
+            <a href={hrefOf({ view: "issue", id, store })}>{store}</a>
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
+
 export function App() {
   const [route, navigate] = useRoute();
   const listStore = route.view === "issue" || route.view === "held" ? undefined : route.store;
@@ -791,6 +813,17 @@ export function App() {
   const selected = state.issues.find((issue) => issue.id === selectedId);
   const navView = route.view === "issue" || route.view === "held" ? "board" : route.view;
   const repositories = useMemo(() => meta?.repositories ?? [], [meta]);
+  const resolvedIn =
+    route.view === "issue" &&
+    route.store === undefined &&
+    repositories.length > 1 &&
+    detail?.key === `:${route.id}`
+      ? detail.payload?.repository
+      : undefined;
+  useEffect(() => {
+    if (route.view !== "issue" || resolvedIn === undefined) return;
+    window.history.replaceState(null, "", hrefOf({ ...route, store: resolvedIn }));
+  }, [route, resolvedIn]);
 
   const sprintText = sprintSelectionText(
     parseSprintSelection(queryParam(listQuery, SPRINT_PARAM) ?? "backlog"),
@@ -1311,7 +1344,10 @@ export function App() {
               )}
             </>
           )}
-          {route.view === "issue" && (
+          {route.view === "issue" && detail?.holders !== undefined && (
+            <StoreChooser id={route.id} stores={detail.holders} />
+          )}
+          {route.view === "issue" && detail?.holders === undefined && (
             <IssueDetail
               loading={detail?.payload === undefined && detail?.error === undefined}
               issue={detail?.payload?.issue}

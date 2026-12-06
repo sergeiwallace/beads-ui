@@ -81,7 +81,8 @@ export type ApiErrorKind =
   | "store-closed"
   | "handoff-required"
   | "owner-unknown"
-  | "not-held";
+  | "not-held"
+  | "several-stores";
 
 /** Every error body is `{ error: ApiError }`; `source` names what failed (`bd list`, a field). */
 export interface ApiError {
@@ -93,6 +94,7 @@ export interface ApiError {
   retry?: boolean;
   /** The store a failed read of one issue addressed, so the page can name it at once. */
   repository?: string;
+  repositories?: string[];
 }
 
 /**
@@ -127,6 +129,7 @@ const STATUS_BY_KIND: Readonly<Record<ApiErrorKind, number>> = {
   "handoff-required": 409,
   "owner-unknown": 409,
   "not-held": 409,
+  "several-stores": 409,
 };
 
 export function failure(error: ApiError): ApiReply {
@@ -362,17 +365,58 @@ async function healthRoute(_request: ApiRequest, context: ApiContext): Promise<A
   };
 }
 
+interface ShownIn {
+  store: OpenStore;
+  shown: BdResult<Issue>;
+}
+
+async function shownIssue(
+  request: ApiRequest,
+  context: ApiContext,
+  id: string,
+): Promise<ShownIn | ApiReply> {
+  const named = request.query.get(STORE_PARAM);
+  const open = named === null || named === "" ? await context.stores.open() : [];
+  if (open.length < 2) {
+    const store = await storeOf(request, context);
+    if (!isStore(store)) return store;
+    return { store, shown: await store.bd.show(id) };
+  }
+  const reads = await inTurn(
+    open.map((store) => async () => ({ store, shown: await store.bd.show(id) })),
+    CONCURRENT_STORES,
+  );
+  const holders = reads.filter((read) => read.shown.kind === "ok");
+  const [only] = holders;
+  if (holders.length === 1 && only !== undefined) return only;
+  if (holders.length > 1) {
+    return failure({
+      kind: "several-stores",
+      source: STORE_PARAM,
+      message: `${id} is in ${holders.length} open stores: name one with ?${STORE_PARAM}=<repository>`,
+      repositories: holders.map((read) => read.store.repository),
+    });
+  }
+  const failed = reads.find((read) => read.shown.kind !== "notFound");
+  if (failed !== undefined) return failed;
+  return failure({
+    kind: "not-found",
+    source: "bd show",
+    message: `no open store on this host holds ${id}`,
+  });
+}
+
 async function issueRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
   const id = request.params.id ?? "";
-  const store = await storeOf(request, context);
-  if (!isStore(store)) return store;
-  let shown: BdResult<Issue>;
+  let found: ShownIn | ApiReply;
   try {
-    shown = await store.bd.show(id);
+    found = await shownIssue(request, context, id);
   } catch (error) {
     if (error instanceof RangeError) return invalid(error.message);
     throw error;
   }
+  if (!("shown" in found)) return found;
+  const { store, shown } = found;
   const { repository } = store;
   if (shown.kind !== "ok") {
     const reply = bdFailure("bd show", shown);
