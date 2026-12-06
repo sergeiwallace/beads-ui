@@ -48,7 +48,9 @@ import {
   useNotify,
   usePaletteChord,
 } from "@sergeiwallace/beads-ui-web-ui";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import {
   SidebarInset,
@@ -70,27 +72,31 @@ import {
 import { base } from "./base.ts";
 import { ReviewPage, shortcutCommand, TaskComposer, TaskHandoff, useKeymap } from "./review.tsx";
 import {
+  AccountMenu,
   AppSidebar,
   type BarAction,
-  CommandsButton,
   focusDestination,
   OverflowActions,
+  REFRESH_EVENT,
+  SearchButton,
   StaleNotice,
-  useAppearanceAction,
-  type ViewLink,
+  useAppearanceChoices,
+  type ViewGroup,
 } from "./shell.tsx";
 
 /** The views with a page of their own, in the order the nav lists them. */
 const VIEWS = [
-  { view: "board", label: "Board", path: "" },
-  { view: "backlog", label: "Backlog", path: "backlog" },
-  { view: "roadmap", label: "Roadmap", path: "roadmap" },
-  { view: "analytics", label: "Analytics", path: "analytics" },
-  { view: "sessions", label: "Sessions", path: "sessions" },
-  { view: "review", label: "Review", path: "review" },
-  { view: "sprints", label: "Sprints", path: "sprints" },
-  { view: "queue", label: "Queue", path: "queue" },
+  { view: "board", label: "Board", path: "", group: "Project views" },
+  { view: "backlog", label: "Backlog", path: "backlog", group: "Project views" },
+  { view: "sprints", label: "Sprints", path: "sprints", group: "Project views" },
+  { view: "roadmap", label: "Roadmap", path: "roadmap", group: "Project views" },
+  { view: "analytics", label: "Analytics", path: "analytics", group: "Project views" },
+  { view: "review", label: "Review", path: "review", group: "Work coordination" },
+  { view: "queue", label: "Queue", path: "queue", group: "Work coordination" },
+  { view: "sessions", label: "Sessions", path: "sessions", group: "Work coordination" },
 ] as const;
+
+const VIEW_GROUPS = ["Project views", "Work coordination"] as const;
 
 type ViewName = (typeof VIEWS)[number]["view"];
 /**
@@ -298,9 +304,11 @@ function useBoard(store: string | undefined) {
     const timer = window.setInterval(() => void load(), refreshSeconds * 1000);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
+    window.addEventListener(REFRESH_EVENT, onFocus);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener(REFRESH_EVENT, onFocus);
     };
   }, [load, refreshSeconds]);
 
@@ -595,11 +603,13 @@ function useViewRead<T>(
     };
     load();
     window.addEventListener("focus", load);
+    window.addEventListener(REFRESH_EVENT, load);
     const timer =
       everySeconds === undefined ? undefined : window.setInterval(load, everySeconds * 1000);
     return () => {
       live = false;
       window.removeEventListener("focus", load);
+      window.removeEventListener(REFRESH_EVENT, load);
       if (timer !== undefined) window.clearInterval(timer);
     };
   }, [active, key, everySeconds]);
@@ -692,6 +702,7 @@ export function App() {
   } = useBoard(listStore);
   const owners = useOwnerChoices();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
   const keymap = useKeymap();
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const rank = meta?.rank ?? false;
@@ -730,7 +741,11 @@ export function App() {
   const held = useViewRead(route.view === "held", `held ${heldPath}`, () => api.heldItem(heldPath));
   const [sprintMode, setSprintMode] = useState<SprintMode>("board");
 
-  usePaletteChord(useCallback(() => setPaletteOpen(true), []));
+  const openPalette = useCallback((query = "") => {
+    setPaletteQuery(query);
+    setPaletteOpen(true);
+  }, []);
+  usePaletteChord(openPalette);
 
   const issueRoute = useCallback(
     (key: string): Route => {
@@ -774,6 +789,7 @@ export function App() {
   const statusNames = useMemo(() => board.columns.map((column) => column.status), [board]);
   const selected = state.issues.find((issue) => issue.id === selectedId);
   const navView = route.view === "issue" || route.view === "held" ? "board" : route.view;
+  const repositories = useMemo(() => meta?.repositories ?? [], [meta]);
 
   const sprintText = sprintSelectionText(
     parseSprintSelection(queryParam(listQuery, SPRINT_PARAM) ?? "backlog"),
@@ -904,10 +920,36 @@ export function App() {
       list.push({
         id: `go:${entry.view}`,
         label: `Go to ${entry.label}`,
+        detail: "View",
         run: () => navigate({ view: entry.view, store: listStore }),
       });
     }
+    if (repositories.length > 1) {
+      list.push({
+        id: "store:",
+        label: "Switch to All stores",
+        detail: "Store",
+        run: () => navigate({ view: navView, store: undefined }),
+      });
+      for (const repository of repositories) {
+        list.push({
+          id: `store:${repository}`,
+          label: `Switch to ${repository}`,
+          detail: "Store",
+          run: () => navigate({ view: navView, store: repository }),
+        });
+      }
+    }
     list.push(shortcutCommand(keymap));
+    for (const issue of state.issues) {
+      list.push({
+        id: `issue:${issue.id}`,
+        label: `${issue.displayId ?? issue.id} ${issue.title}`,
+        detail: refOf(issue.id).repository ?? meta?.store ?? "",
+        searchOnly: true,
+        run: () => openIssue(issue.id),
+      });
+    }
     return list;
   }, [
     selected,
@@ -919,6 +961,11 @@ export function App() {
     openIssue,
     listStore,
     keymap,
+    repositories,
+    navView,
+    state.issues,
+    refOf,
+    meta,
   ]);
 
   const pending = useMemo(
@@ -930,7 +977,6 @@ export function App() {
       ]),
     [state.pending, state.ranking, state.issues, edits],
   );
-  const repositories = meta?.repositories ?? [];
   const failedReads = reads.filter((read) => !read.ok);
 
   const setQueueQuery = (query: string) =>
@@ -971,13 +1017,26 @@ export function App() {
     feedStale === undefined
       ? undefined
       : `Live updates stale since ${clockStamp(Date.parse(feedStale), new Date().getTimezoneOffset())}; retrying`;
-  const openPalette = () => setPaletteOpen(true);
-  const appearance = useAppearanceAction();
+  const appearance = useAppearanceChoices();
+  const refresh = () => {
+    window.dispatchEvent(new Event(REFRESH_EVENT));
+    if (route.view === "issue") void reloadDetail();
+  };
   const barActions: BarAction[] = [
     {
-      id: "commands",
-      bar: <CommandsButton onOpen={openPalette} />,
-      menu: <DropdownMenuItem onClick={openPalette}>Commands</DropdownMenuItem>,
+      id: "refresh",
+      bar: (
+        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={refresh}>
+          <RefreshCw aria-hidden="true" />
+          Refresh
+        </Button>
+      ),
+      menu: (
+        <DropdownMenuItem onClick={refresh}>
+          <RefreshCw aria-hidden="true" />
+          Refresh
+        </DropdownMenuItem>
+      ),
     },
     ...(board.asOf === undefined
       ? []
@@ -992,46 +1051,47 @@ export function App() {
             menu: <DropdownMenuLabel>{board.asOf}</DropdownMenuLabel>,
           },
         ]),
-    appearance,
   ];
-  const viewLinks: ViewLink[] = VIEWS.map((entry) => ({
-    view: entry.view,
-    label: entry.label,
-    href: hrefOf({ view: entry.view, store: listStore }),
-    current: route.view === entry.view,
-    go: () => navigate({ view: entry.view, store: listStore }),
+  const viewGroups: ViewGroup[] = VIEW_GROUPS.map((group) => ({
+    label: group,
+    views: VIEWS.filter((entry) => entry.group === group).map((entry) => ({
+      view: entry.view,
+      label: entry.label,
+      href: hrefOf({ view: entry.view, store: listStore }),
+      current: route.view === entry.view,
+      go: () => navigate({ view: entry.view, store: listStore }),
+    })),
   }));
+  const loadedCount = state.issues.length;
+  const searchedStores =
+    listStore ??
+    (repositories.length > 1
+      ? `all ${repositories.length} stores`
+      : (repositories[0] ?? meta?.store ?? "this store"));
+  const searchScope = `views, stores, commands and the ${loadedCount} ${loadedCount === 1 ? "issue" : "issues"} loaded from ${searchedStores}`;
 
   return (
     <SidebarProvider defaultPinned={sidebarCookiePinned()} navigationFocus={focusDestination}>
-      <AppSidebar views={viewLinks} />
+      <AppSidebar
+        groups={viewGroups}
+        store={{
+          repositories,
+          value: listStore,
+          fallback: meta?.store ?? "beads-ui",
+          onChange: (store) => navigate({ view: navView, store }),
+        }}
+      />
       <SidebarInset className="app min-w-0">
         <header className="app-bar @container/bar sticky top-0 z-20 flex h-12 shrink-0 flex-nowrap items-center gap-2 border-b border-border bg-secondary px-2 [--bar-control:2rem] pointer-coarse:h-14 pointer-coarse:[--bar-control:2.75rem]">
-          <SidebarTrigger className="pointer-coarse:size-11" />
-          {repositories.length === 0 ? (
-            <span className="app-store min-w-0 truncate" title="The Beads stores this server reads">
-              {meta?.store ?? "beads-ui"}
-            </span>
-          ) : (
-            <select
-              className="bu-select app-store min-w-16 max-w-64 shrink truncate"
-              aria-label="Store"
-              title="The Beads stores this server reads"
-              value={listStore ?? ""}
-              onChange={(event) =>
-                navigate({ view: navView, store: event.target.value || undefined })
-              }
-            >
-              <option value="">All stores</option>
-              {repositories.map((repository) => (
-                <option key={repository} value={repository}>
-                  {repository}
-                </option>
-              ))}
-            </select>
-          )}
+          <SidebarTrigger className="shrink-0 pointer-coarse:size-11" />
+          <SearchButton onOpen={openPalette} />
           {staleText !== undefined && <StaleNotice text={staleText} />}
           <OverflowActions actions={barActions} />
+          <AccountMenu
+            appearance={appearance}
+            onSearch={() => openPalette()}
+            shortcut={shortcutCommand(keymap)}
+          />
         </header>
         {board.errorLine !== undefined && (
           <p className="app-error" role="alert">
@@ -1308,6 +1368,8 @@ export function App() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         commands={commands}
+        scope={searchScope}
+        initialQuery={paletteQuery}
         context={
           selected === undefined
             ? "No card selected: select one on the Board to move it"

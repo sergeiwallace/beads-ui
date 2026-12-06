@@ -241,16 +241,23 @@ fallback while its stream is down.
 
 ## Use it
 
-- The views are in the sidebar on the left. Its toggle at the left of the top bar, or Ctrl+B
-  (Cmd+B on a Mac) outside a text field, collapses it to a rail of icons, each named in a tooltip,
-  and expands it again; the browser remembers the choice for the app's path. Under 768 px wide,
-  which a 1470 px window reaches at 200% zoom, the sidebar is a panel the toggle opens over the
-  page, and choosing a view closes it.
-- The top bar stays one row at every width and zoom level. It holds the sidebar toggle, the store
-  picker, the live-updates notice, Commands and the time of the last read. Labels give way to icons
-  as the bar narrows, and controls that still do not fit move into the More menu.
+- The sidebar on the left holds the store picker and the views, in two groups: Project views
+  (Board, Backlog, Sprints, Roadmap, Analytics) and Work coordination (Review, Queue, Sessions).
+  Its toggle at the left of the top bar, or Ctrl+B (Cmd+B on a Mac) outside a text field,
+  collapses it to a rail of icons, each named in a tooltip, and expands it again; the browser
+  remembers the choice for the app's path. Under 1024 px wide or on a touch screen, the sidebar is
+  a panel the toggle opens over the page, and choosing a view closes it.
+- The top bar stays one row at every width and zoom level. It holds the sidebar toggle, Search,
+  the live-updates notice, Refresh, the time of the last read and the Account menu. Refresh and
+  the time move into the More menu when they do not fit; the toggle, Search and Account stay.
+- Search, Ctrl+K (Cmd+K) or typing while Search has focus opens one field over the views, the
+  stores, the palette's commands and the issues the page has loaded, each issue with its store.
+  It says which stores it searched, and says so again when nothing matches.
+- The Account menu says how access works (no sign-in; your tailnet decides who reaches the
+  server) and holds Appearance and Help. Help opens Search, turns the single-key shortcuts on or
+  off and links to this guide.
 - With no store chosen, the Board and the Backlog show every open store's issues, and each card
-  and row names its repository. The store picker in the app bar narrows the view to one store,
+  and row names its repository. The store picker in the sidebar narrows the view to one store,
   and the choice is in the URL (`?store=my-repo`), so a narrowed view can be shared or reloaded.
   A store that cannot be read is named in an alert with its error, and the others still show.
 - An issue is addressed by its store and its id, so the same id in two stores is two cards, and
@@ -602,9 +609,12 @@ Roadmap, Analytics, Sessions, Sprints and Queue specs at 1280 px with a mouse an
 pointer drags run at 1280 px and the touch Move to menu at 390 px. The app shell's spec
 (`apps/web/e2e/shell.spec.ts`) opens its own browser windows instead: a 1470 by 956 laptop window
 at 100%, 200% and 400% zoom, 1280 and 1920 px desktops, a 390 px phone and 1280 px at 500% zoom
-(256 px), and checks at each that the top bar is one row, that Commands works from the bar or the
-More menu and that the sidebar collapses and expands. A keyboard test checks the bar's focus
-order and control names. Each Playwright worker starts
+(256 px), and checks at each that the top bar is one row, that Search and Account stay in it,
+that Refresh and the time are in the bar or the More menu and that the sidebar collapses and
+expands. A keyboard test checks the bar's focus order and control names.
+`apps/web/e2e/app-shell.spec.ts` covers the sidebar's rail, preview, pin and drawer, and the
+navigation under both mount paths, Search across stores and the Account and More menus. Each
+Playwright worker starts
 one server on a temporary store made with `bd init`. Before each test it waits until the server
 runs no `bd` call, puts the store, the config file, the write log and
 the server's HOME back as they were after the start, then waits again and checks that nothing

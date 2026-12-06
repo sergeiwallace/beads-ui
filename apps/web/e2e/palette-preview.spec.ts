@@ -9,7 +9,8 @@ const paletteChoice = (page: Page, name: string) =>
   page.getByRole("menuitemradio", { name, exact: true });
 
 async function openAppearance(page: Page) {
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page.getByRole("menuitem", { name: "Appearance", exact: true }).press("Enter");
 }
 
 test("should keep the current palette by default and remember a chosen preview across pages", async ({
@@ -28,8 +29,7 @@ test("should keep the current palette by default and remember a chosen preview a
       showContrast("current", colorScheme, await measureContrast(page));
     }
   }
-  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
-  await appearance.press("Enter");
+  await openAppearance(page);
   await expect(paletteChoice(page, "Current")).toHaveAttribute("aria-checked", "true");
   await paletteChoice(page, "Linen").press("Enter");
   await expect(root).toHaveAttribute("data-palette", "linen");
@@ -42,9 +42,7 @@ test("should keep the current palette by default and remember a chosen preview a
   await page.goto(app.url);
   await expect(page.getByRole("link", { name: "Appearance sample" })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 820 });
-  await expect(appearance).toHaveCount(0);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Appearance", exact: true }).press("Enter");
+  await openAppearance(page);
   await expect(paletteChoice(page, "Linen")).toHaveAttribute("aria-checked", "true");
   await paletteChoice(page, "Current").press("Enter");
   await expect(root).not.toHaveAttribute("data-palette");
