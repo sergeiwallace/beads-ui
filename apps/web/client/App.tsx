@@ -54,7 +54,7 @@ import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
-  sidebarCookieOpen,
+  sidebarCookiePinned,
 } from "@/components/ui/sidebar";
 import { pageFeed } from "../src/live/shared-feed.ts";
 import {
@@ -73,6 +73,7 @@ import {
   AppSidebar,
   type BarAction,
   CommandsButton,
+  focusDestination,
   OverflowActions,
   StaleNotice,
   useAppearanceAction,
@@ -1002,7 +1003,7 @@ export function App() {
   }));
 
   return (
-    <SidebarProvider defaultOpen={sidebarCookieOpen()}>
+    <SidebarProvider defaultPinned={sidebarCookiePinned()} navigationFocus={focusDestination}>
       <AppSidebar views={viewLinks} />
       <SidebarInset className="app min-w-0">
         <header className="app-bar @container/bar sticky top-0 z-20 flex h-12 shrink-0 flex-nowrap items-center gap-2 border-b border-border bg-secondary px-2 [--bar-control:2rem] pointer-coarse:h-14 pointer-coarse:[--bar-control:2.75rem]">

@@ -305,8 +305,7 @@ test.describe("the sidebar at wide widths with a fine pointer", () => {
     try {
       const page = await target.newPage();
       await page.goto(new URL(`issues/${encodeURIComponent(issueId)}`, rootUrl()).href);
-      const write = page.getByRole("button", { name: "Write a prompt" });
-      if (await write.isVisible()) await write.click();
+      await page.getByRole("button", { name: "Write a prompt" }).click();
       const editor = page.getByRole("textbox", { name: "Prompt text" });
       await editor.click();
       const before = await navWidth(page);
@@ -374,15 +373,28 @@ test.describe("the navigation drawer", () => {
         await toggle(page).click();
         const drawer = page.getByRole("dialog", { name: "Navigation" });
         await expect(drawer).toBeVisible();
-        await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+        await expect(
+          page.getByRole("button", { name: "Toggle Sidebar", includeHidden: true }),
+          "the toggle, hidden behind the modal, reports the drawer open",
+        ).toHaveAttribute("aria-expanded", "true");
         expect((await boxOf(drawer)).width).toBeLessThanOrEqual(Math.min(256, size.width) + 1);
         for (let step = 0; step < 14; step += 1) {
           await page.keyboard.press("Tab");
-          expect(await focusInside(drawer), `Tab ${step + 1} stays in the drawer`).toBe(true);
+          await expect
+            .poll(() => focusInside(drawer), {
+              timeout: 2_000,
+              message: `Tab ${step + 1} stays in the drawer`,
+            })
+            .toBe(true);
         }
         for (let step = 0; step < 14; step += 1) {
           await page.keyboard.press("Shift+Tab");
-          expect(await focusInside(drawer), `Shift+Tab ${step + 1} stays in the drawer`).toBe(true);
+          await expect
+            .poll(() => focusInside(drawer), {
+              timeout: 2_000,
+              message: `Shift+Tab ${step + 1} stays in the drawer`,
+            })
+            .toBe(true);
         }
         await page.keyboard.press("Escape");
         await expect(drawer).toBeHidden();

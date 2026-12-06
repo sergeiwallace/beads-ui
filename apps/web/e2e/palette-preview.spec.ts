@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test, unbudgeted } from "./fixtures.ts";
+import { navLink, showViews } from "./harness/journeys.ts";
 
 const schemes = ["light", "dark"] as const;
 
@@ -32,7 +33,8 @@ test("should keep the current palette by default and remember a chosen preview a
   await expect(paletteChoice(page, "Current")).toHaveAttribute("aria-checked", "true");
   await paletteChoice(page, "Linen").press("Enter");
   await expect(root).toHaveAttribute("data-palette", "linen");
-  await page.getByRole("link", { name: "Review", exact: true }).click();
+  await showViews(page);
+  await navLink("Review")(page).click();
   await expect(page).toHaveURL(/\/review$/);
   await expect(root).toHaveAttribute("data-palette", "linen");
   await page.reload();

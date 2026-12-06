@@ -35,6 +35,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarPin,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -60,14 +61,44 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   queue: ListOrdered,
 };
 
+const HEADING_WAIT_MS = 10_000;
+
+/**
+ * Focus for a drawer navigation: the destination view's heading, or the main region until a
+ * heading that loads with the view's data arrives, which then takes focus if it is still there.
+ */
+export function focusDestination(): HTMLElement | null {
+  const main = document.querySelector("main");
+  if (!(main instanceof HTMLElement)) return null;
+  const focusable = (element: HTMLElement) => {
+    if (!element.hasAttribute("tabindex")) element.tabIndex = -1;
+    return element;
+  };
+  const heading = () => main.querySelector<HTMLElement>("h1");
+  const now = heading();
+  if (now !== null) return focusable(now);
+  const observer = new MutationObserver(() => {
+    const arrived = heading();
+    if (arrived === null) return;
+    observer.disconnect();
+    if (document.activeElement === main) focusable(arrived).focus();
+  });
+  observer.observe(main, { childList: true, subtree: true });
+  setTimeout(() => observer.disconnect(), HEADING_WAIT_MS);
+  return focusable(main);
+}
+
 export function AppSidebar({ views }: { views: readonly ViewLink[] }) {
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { onNavigate } = useSidebar();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <div className="flex h-8 items-center gap-2 px-1.5 font-semibold">
           <img src="./icon.svg" alt="" className="size-5 shrink-0" />
-          <span className="truncate group-data-[collapsible=icon]:hidden">beads-ui</span>
+          <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">
+            beads-ui
+          </span>
+          <SidebarPin className="in-data-[mobile=true]:hidden" />
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -95,7 +126,7 @@ export function AppSidebar({ views }: { views: readonly ViewLink[] }) {
                               )
                                 return;
                               event.preventDefault();
-                              if (isMobile) setOpenMobile(false);
+                              onNavigate();
                               entry.go();
                             }}
                           />

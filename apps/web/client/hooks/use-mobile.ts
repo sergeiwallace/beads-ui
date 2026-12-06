@@ -1,19 +1,18 @@
 import * as React from "react";
 
-const MOBILE_BREAKPOINT = 768;
+/** The drawer applies below 64rem of app width or when the primary pointer is coarse. */
+const DRAWER_QUERY = "(max-width: 63.99rem), (pointer: coarse)";
 
 export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean | undefined>(undefined);
+  const [isMobile, setIsMobile] = React.useState(() => window.matchMedia(DRAWER_QUERY).matches);
 
   React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
-    const onChange = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT);
-    };
+    const mql = window.matchMedia(DRAWER_QUERY);
+    const onChange = () => setIsMobile(mql.matches);
     mql.addEventListener("change", onChange);
-    setIsMobile(window.innerWidth < MOBILE_BREAKPOINT);
+    onChange();
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
-  return !!isMobile;
+  return isMobile;
 }

@@ -2,7 +2,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { PanelLeftIcon } from "lucide-react";
+import { PanelLeftIcon, PinIcon, PinOffIcon } from "lucide-react";
 import * as React from "react";
 import { base } from "@/base";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
+const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const SIDEBAR_WIDTH = "16rem";
-const SIDEBAR_WIDTH_MOBILE = "18rem";
+const SIDEBAR_WIDTH_MOBILE = "min(16rem, 100%)";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
+const PREVIEW_DELAY_MS = 100;
+
+/** How a wide, unpinned panel is open: previewed under the pointer or opened from the toggle. */
+type Preview = "hover" | "explicit" | null;
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed";
@@ -34,6 +38,18 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  pinned: boolean;
+  togglePin: () => void;
+  preview: Preview;
+  sidebarId: string;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  previewHandlers: Pick<
+    React.ComponentProps<"div">,
+    "onPointerEnter" | "onPointerLeave" | "onBlur"
+  >;
+  onNavigate: () => void;
+  finalFocus: () => HTMLElement | boolean | null;
 };
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
@@ -47,42 +63,196 @@ function useSidebar() {
   return context;
 }
 
+/**
+ * The pin preference for this mount. The cookie's path is the app's base path, and its value
+ * names that base too, so a `/beads/` mount ignores the root mount's cookie it also receives.
+ * Where cookies are unavailable the pin starts pinned and lives in memory for the page.
+ */
+function sidebarCookiePinned(): boolean {
+  let cookies: string;
+  try {
+    cookies = document.cookie;
+  } catch {
+    return true;
+  }
+  for (const entry of cookies.split("; ")) {
+    const [name, value = ""] = entry.split("=");
+    if (name !== SIDEBAR_COOKIE_NAME) continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(value);
+    } catch {
+      continue;
+    }
+    const match = /^(pinned|unpinned):(.*)$/.exec(decoded);
+    if (match?.[2] === base) return match[1] === "pinned";
+  }
+  return true;
+}
+
+/** Records the pin for this mount; returns false where cookies are unavailable. */
+function writePinCookie(pinned: boolean): boolean {
+  const value = encodeURIComponent(`${pinned ? "pinned" : "unpinned"}:${base}`);
+  try {
+    // biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its state in a cookie, scoped here to the app's base path
+    document.cookie = `${SIDEBAR_COOKIE_NAME}=${value}; path=${base}; max-age=${SIDEBAR_COOKIE_MAX_AGE}; samesite=lax`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const keyboardFocusIn = (element: HTMLElement | null) => {
+  const active = document.activeElement;
+  return (
+    element !== null &&
+    active instanceof HTMLElement &&
+    element.contains(active) &&
+    active.matches(":focus-visible")
+  );
+};
+
 function SidebarProvider({
-  defaultOpen = true,
-  open: openProp,
-  onOpenChange: setOpenProp,
+  defaultPinned = true,
+  navigationFocus,
   className,
   style,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  defaultOpen?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  defaultPinned?: boolean;
+  /** Where focus goes when a drawer link navigates: the destination's heading. */
+  navigationFocus?: () => HTMLElement | null;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
+  const [pinned, setPinned] = React.useState(defaultPinned);
+  const [preview, setPreview] = React.useState<Preview>(null);
+  const sidebarId = React.useId();
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const pointerInside = React.useRef(false);
+  const suppressed = React.useRef(false);
+  const delay = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const navigated = React.useRef(false);
 
-  const [_open, _setOpen] = React.useState(defaultOpen);
-  const open = openProp ?? _open;
+  const cancelDelay = React.useCallback(() => {
+    clearTimeout(delay.current);
+    delay.current = undefined;
+  }, []);
+
+  const closePreview = React.useCallback(() => {
+    cancelDelay();
+    setPreview(null);
+  }, [cancelDelay]);
+
+  const open = pinned || preview !== null;
+
+  const togglePin = React.useCallback(() => {
+    const next = !pinned;
+    setPinned(next);
+    writePinCookie(next);
+    setPreview(
+      !next && (pointerInside.current || keyboardFocusIn(containerRef.current)) ? "hover" : null,
+    );
+  }, [pinned]);
+
   const setOpen = React.useCallback(
-    (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value;
-      if (setOpenProp) {
-        setOpenProp(openState);
-      } else {
-        _setOpen(openState);
+    (value: boolean) => {
+      suppressed.current = false;
+      cancelDelay();
+      if (value) {
+        if (!pinned) setPreview("explicit");
+        return;
       }
-
-      // biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its open state in a cookie, scoped here to the app's base path
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=${base}; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
+      if (pinned) {
+        setPinned(false);
+        writePinCookie(false);
+      }
+      setPreview(null);
     },
-    [setOpenProp, open],
+    [pinned, cancelDelay],
   );
 
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
-  }, [isMobile, setOpen]);
+    if (isMobile) {
+      setOpenMobile((value) => !value);
+      return;
+    }
+    setOpen(!open);
+  }, [isMobile, open, setOpen]);
+
+  const onNavigate = React.useCallback(() => {
+    if (isMobile) {
+      navigated.current = true;
+      setOpenMobile(false);
+    } else if (preview === "explicit") closePreview();
+  }, [isMobile, preview, closePreview]);
+
+  const finalFocus = React.useCallback(() => {
+    if (!navigated.current) return triggerRef.current;
+    navigated.current = false;
+    return navigationFocus?.() ?? true;
+  }, [navigationFocus]);
+
+  const previewHandlers = React.useMemo<SidebarContextProps["previewHandlers"]>(
+    () => ({
+      onPointerEnter: (event) => {
+        if (event.pointerType === "touch") return;
+        pointerInside.current = true;
+        if (pinned || suppressed.current || preview !== null) return;
+        cancelDelay();
+        delay.current = setTimeout(() => {
+          delay.current = undefined;
+          if (pointerInside.current && !suppressed.current) setPreview("hover");
+        }, PREVIEW_DELAY_MS);
+      },
+      onPointerLeave: (event) => {
+        if (event.pointerType === "touch") return;
+        pointerInside.current = false;
+        suppressed.current = false;
+        cancelDelay();
+        if (preview === "hover" && !keyboardFocusIn(containerRef.current)) setPreview(null);
+      },
+      onBlur: (event) => {
+        if (pinned || preview === null) return;
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        if (next !== null || !pointerInside.current) closePreview();
+      },
+    }),
+    [pinned, preview, cancelDelay, closePreview],
+  );
+
+  React.useEffect(() => {
+    if (isMobile || pinned || preview === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const hadFocus = containerRef.current?.contains(document.activeElement) === true;
+      suppressed.current = pointerInside.current;
+      closePreview();
+      if (hadFocus) triggerRef.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (containerRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      closePreview();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [isMobile, pinned, preview, closePreview]);
+
+  React.useEffect(() => {
+    if (isMobile) closePreview();
+    else setOpenMobile(false);
+  }, [isMobile, closePreview]);
+
+  React.useEffect(() => cancelDelay, [cancelDelay]);
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -113,8 +283,31 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      pinned,
+      togglePin,
+      preview,
+      sidebarId,
+      triggerRef,
+      containerRef,
+      previewHandlers,
+      onNavigate,
+      finalFocus,
     }),
-    [state, open, setOpen, isMobile, openMobile, toggleSidebar],
+    [
+      state,
+      open,
+      setOpen,
+      isMobile,
+      openMobile,
+      toggleSidebar,
+      pinned,
+      togglePin,
+      preview,
+      sidebarId,
+      previewHandlers,
+      onNavigate,
+      finalFocus,
+    ],
   );
 
   return (
@@ -153,7 +346,18 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const {
+    isMobile,
+    state,
+    openMobile,
+    setOpenMobile,
+    pinned,
+    preview,
+    sidebarId,
+    containerRef,
+    previewHandlers,
+    finalFocus,
+  } = useSidebar();
 
   if (collapsible === "none") {
     return (
@@ -172,23 +376,25 @@ function Sidebar({
 
   if (isMobile) {
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
+      <Sheet open={openMobile} onOpenChange={setOpenMobile}>
         <SheetContent
+          id={sidebarId}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          className="w-(--sidebar-width) max-w-full bg-sidebar p-0 text-sidebar-foreground data-[side=left]:w-(--sidebar-width) data-[side=left]:sm:max-w-full"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
           side={side}
+          finalFocus={finalFocus}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>Navigation</SheetTitle>
+            <SheetDescription>The app's views.</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>
@@ -196,11 +402,15 @@ function Sidebar({
     );
   }
 
+  const pinnable = collapsible === "icon";
+
   return (
     <div
       className="group peer hidden text-sidebar-foreground md:block"
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
+      data-pinned={pinnable ? String(pinned) : undefined}
+      data-preview={preview === null ? undefined : preview}
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
@@ -211,21 +421,27 @@ function Sidebar({
           "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
-          variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
+          pinnable
+            ? "group-data-[pinned=false]:w-(--sidebar-width-icon)"
+            : variant === "floating" || variant === "inset"
+              ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
+              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
         )}
       />
       <div
+        ref={containerRef}
+        id={sidebarId}
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "fixed inset-y-0 z-30 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "group-data-preview:shadow-lg",
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
           className,
         )}
+        {...(pinnable ? previewHandlers : {})}
         {...props}
       >
         <div
@@ -241,14 +457,17 @@ function Sidebar({
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile, open, openMobile, sidebarId, triggerRef } = useSidebar();
 
   return (
     <Button
+      ref={triggerRef}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon-sm"
+      aria-expanded={isMobile ? openMobile : open}
+      aria-controls={sidebarId}
       className={cn(className)}
       onClick={(event) => {
         onClick?.(event);
@@ -258,6 +477,27 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
     >
       <PanelLeftIcon />
       <span className="sr-only">Toggle Sidebar</span>
+    </Button>
+  );
+}
+
+/** Pins the wide panel open beside the page, or releases it back to the rail. */
+function SidebarPin({ className, ...props }: React.ComponentProps<typeof Button>) {
+  const { pinned, togglePin } = useSidebar();
+
+  return (
+    <Button
+      data-sidebar="pin"
+      data-slot="sidebar-pin"
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Pin sidebar"
+      aria-pressed={pinned}
+      className={cn("group-data-[collapsible=icon]:hidden", className)}
+      onClick={togglePin}
+      {...props}
+    >
+      {pinned ? <PinOffIcon aria-hidden="true" /> : <PinIcon aria-hidden="true" />}
     </Button>
   );
 }
@@ -298,10 +538,6 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
       {...props}
     />
   );
-}
-
-function sidebarCookieOpen(): boolean {
-  return !document.cookie.split("; ").includes(`${SIDEBAR_COOKIE_NAME}=false`);
 }
 
 function SidebarInput({ className, ...props }: React.ComponentProps<typeof Input>) {
@@ -518,9 +754,10 @@ function SidebarMenuButton({
   }
 
   return (
-    <Tooltip>
+    <Tooltip disabled={state !== "collapsed" || isMobile}>
       {comp}
       <TooltipContent
+        role="tooltip"
         side="right"
         align="center"
         hidden={state !== "collapsed" || isMobile}
@@ -683,10 +920,11 @@ export {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  SidebarPin,
   SidebarProvider,
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
-  sidebarCookieOpen,
+  sidebarCookiePinned,
   useSidebar,
 };
