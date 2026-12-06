@@ -87,6 +87,8 @@ const USAGE_GUIDE =
 
 const HEADING_WAIT_MS = 10_000;
 
+export const DESTINATION_HEADING = "app-destination";
+
 export function focusDestination(): HTMLElement | null {
   const main = document.querySelector("main");
   if (!(main instanceof HTMLElement)) return null;
@@ -94,7 +96,8 @@ export function focusDestination(): HTMLElement | null {
     if (!element.hasAttribute("tabindex")) element.tabIndex = -1;
     return element;
   };
-  const heading = () => main.querySelector<HTMLElement>("h1");
+  const heading = () =>
+    document.getElementById(DESTINATION_HEADING) ?? main.querySelector<HTMLElement>("h1");
   const now = heading();
   if (now !== null) return focusable(now);
   const observer = new MutationObserver(() => {
@@ -188,23 +191,23 @@ export function AppSidebar({
 }) {
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <div className="flex h-8 items-center gap-2 px-1.5 font-semibold">
-          <img src="./icon.svg" alt="" className="size-5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">
-            beads-ui
-          </span>
-          <SidebarPin className="in-data-[mobile=true]:hidden" />
-        </div>
-      </SidebarHeader>
-      <SidebarContent>
-        <nav aria-label="Views">
+      <nav aria-label="Views" className="flex min-h-0 flex-1 flex-col">
+        <SidebarHeader>
+          <div className="flex h-8 items-center gap-2 px-1.5 font-semibold">
+            <img src="./icon.svg" alt="" className="size-5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">
+              beads-ui
+            </span>
+            <SidebarPin className="in-data-[mobile=true]:hidden" />
+          </div>
+        </SidebarHeader>
+        <SidebarContent>
           <StorePicker store={store} />
           {groups.map((group) => (
             <ViewLinks key={group.label} group={group} />
           ))}
-        </nav>
-      </SidebarContent>
+        </SidebarContent>
+      </nav>
     </Sidebar>
   );
 }
