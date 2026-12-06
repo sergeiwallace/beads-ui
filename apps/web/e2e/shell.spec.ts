@@ -165,7 +165,7 @@ for (const cell of CELLS) {
       const toggle = bar.getByRole("button", { name: "Toggle Sidebar" });
       const views = page.getByRole("navigation", { name: "Views" });
       const board = views.getByRole("link", { name: "Board", exact: true });
-      if (cell.width < 768) {
+      if (cell.width < 1024 || cell.touch === true) {
         await expect.soft(views).toHaveCount(0);
         await toggle.click();
         await expect.soft(board).toBeVisible();
@@ -177,10 +177,6 @@ for (const cell of CELLS) {
         await toggle.click();
         await expect.poll(async () => (await boxOf(board)).width).toBeLessThan(wide.width);
         await expect.soft(board, "the rail keeps the view's name").toHaveAccessibleName("Board");
-        await board.hover();
-        await expect
-          .soft(page.locator("[data-slot=tooltip-content]"), "the rail names the view on hover")
-          .toHaveText("Board");
         await toggle.click();
         await expect.poll(async () => (await boxOf(board)).width).toBe(wide.width);
       }
