@@ -75,6 +75,7 @@ import {
   AccountMenu,
   AppSidebar,
   type BarAction,
+  DESTINATION_HEADING,
   focusDestination,
   OverflowActions,
   REFRESH_EVENT,
@@ -1062,6 +1063,7 @@ export function App() {
       go: () => navigate({ view: entry.view, store: listStore }),
     })),
   }));
+  const destination = VIEWS.find((entry) => entry.view === route.view)?.label;
   const loadedCount = state.issues.length;
   const searchedStores =
     listStore ??
@@ -1118,7 +1120,15 @@ export function App() {
             {line}
           </p>
         ))}
-        <main className="app-main">
+        <main
+          className="app-main"
+          aria-labelledby={destination === undefined ? undefined : DESTINATION_HEADING}
+        >
+          {destination !== undefined && (
+            <h1 id={DESTINATION_HEADING} tabIndex={-1} className="sr-only">
+              {destination}
+            </h1>
+          )}
           {route.view === "board" && (
             <Board
               view={board}

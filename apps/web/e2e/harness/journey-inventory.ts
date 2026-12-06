@@ -16,6 +16,8 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
   ["app-shell.spec.ts", "keeps existing links, filters and shortcuts under both mount paths"],
   ["app-shell.spec.ts", "searches loaded issues and views across store scope"],
   ["app-shell.spec.ts", "exposes account and overflow actions as menuitems"],
+  ["app-shell.spec.ts", "keeps the detail title as the heading of an issue"],
+  ["app-shell.spec.ts", "names every shell landmark and control for assistive technology"],
   ["auth.spec.ts", "should open the Board and write from the same origin without a cookie"],
   ["auth.spec.ts", "should open the event stream without cookies or URL credentials"],
   ["auth.spec.ts", "should refuse a form post and a fetch from another origin, and write nothing"],
