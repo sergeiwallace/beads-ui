@@ -88,7 +88,7 @@ test.describe("the Sprint view", () => {
     const id = await app.store.create("Goes into the sprint");
     await page.goto(`${app.url}sprints`);
 
-    await press(card(page, id).getByRole("button", { name: `Move ${id} to` }), isMobile);
+    await press(card(page, id).getByRole("button", { name: `Move to, ${id}` }), isMobile);
     const write = sent(page, id, "sprint");
     await press(page.getByRole("menuitem", { name: "Sprint s1" }), isMobile);
 
@@ -192,7 +192,10 @@ test.describe("inline edits", () => {
     await page.goto(app.url);
 
     await showCardActions(card(page, id), isMobile);
-    await press(card(page, id).getByRole("button", { name: /Owner of .*: none/ }), isMobile);
+    await press(
+      card(page, id).getByRole("button", { name: /^Unassigned\. Change owner of / }),
+      isMobile,
+    );
     await expect(page.getByText("From the store's assignees")).toBeVisible();
     const write = sent(page, id, "owner");
     await press(page.getByRole("menuitem", { name: "session-a" }), isMobile);
@@ -200,7 +203,7 @@ test.describe("inline edits", () => {
     expect((await write).status()).toBe(200);
     expect(await assigneeOf(app, id)).toBe("session-a");
     await expect(
-      card(page, id).getByRole("button", { name: /Owner of .*: session-a/ }),
+      card(page, id).getByRole("button", { name: /^session-a\. Change owner of / }),
     ).toBeVisible();
   });
 
@@ -215,14 +218,14 @@ test.describe("inline edits", () => {
     await page.goto(`${app.url}backlog`);
 
     const row = page.locator(`tr[data-row-id="${id}"]`);
-    await press(row.getByRole("button", { name: /Owner of .*: none/ }), isMobile);
+    await press(row.getByRole("button", { name: /^Unassigned\. Change owner of / }), isMobile);
     await expect(page.getByText("From the store's assignees")).toBeVisible();
     const write = sent(page, id, "owner");
     await press(page.getByRole("menuitem", { name: "session-a" }), isMobile);
 
     expect((await write).status()).toBe(200);
     expect(await assigneeOf(app, id)).toBe("session-a");
-    await expect(row.getByRole("button", { name: /Owner of .*: session-a/ })).toBeVisible();
+    await expect(row.getByRole("button", { name: /^session-a\. Change owner of / })).toBeVisible();
   });
 
   test("should reorder a backlog row by its Down button, writing a key between its neighbours", async ({

@@ -15,6 +15,10 @@ documentation.
   process for its whole life, mostly in swap. The build now runs as its own process. Measured
   after a rebuilding start and one Board load, the server's peak resident memory went from
   1130 MiB to 172 MiB.
+- A card's "Move to" and owner buttons now have screen-reader names that start with the text
+  they show (WCAG 2.5.3, Label in Name), so a voice-control user can say what they see. "Move
+  to" is named "Move to, <id>", and the owner button "<owner or Unassigned>. Change owner of
+  <id>". The shell's axe scan now covers the Board columns too.
 
 ## [0.28.2]
 

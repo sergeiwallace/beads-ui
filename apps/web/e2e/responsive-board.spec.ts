@@ -100,7 +100,7 @@ for (const view of ["Board", "Sprint Board"] as const) {
     const id = await app.store.create("Move in the compact board");
     await page.setViewportSize({ width: 320, height: 820 });
     await page.goto(new URL(path, app.url).href);
-    const move = card(page, id).getByRole("button", { name: `Move ${id} to` });
+    const move = card(page, id).getByRole("button", { name: `Move to, ${id}` });
     await expect(move).toBeVisible();
     const layout = await geometry(lanes(page));
     expect(layout.inside).toBe(true);
@@ -178,7 +178,7 @@ test("should keep long card fields readable and keep focus when the column shrin
   }
   await expect(priority).toBeHidden();
   await expect(issue.getByText("P2", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(issue.getByRole("button", { name: "Move test-1 to" })).toBeVisible();
+  await expect(issue.getByRole("button", { name: "Move to, test-1" })).toBeVisible();
   if (isMobile) await details.tap();
   else await details.press("Enter");
   await expect(issue.getByRole("button", { name: new RegExp(longOwner) })).toBeVisible();
