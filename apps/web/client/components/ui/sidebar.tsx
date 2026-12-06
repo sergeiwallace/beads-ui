@@ -178,8 +178,11 @@ function SidebarProvider({
     if (isMobile) {
       navigated.current = true;
       setOpenMobile(false);
-    } else if (preview === "explicit") closePreview();
-  }, [isMobile, preview, closePreview]);
+      return;
+    }
+    if (preview === "explicit") closePreview();
+    requestAnimationFrame(() => navigationFocus?.()?.focus());
+  }, [isMobile, preview, closePreview, navigationFocus]);
 
   const finalFocus = React.useCallback(() => {
     if (!navigated.current) return triggerRef.current;
@@ -371,6 +374,7 @@ function Sidebar({
       <Sheet open={openMobile} onOpenChange={setOpenMobile}>
         <SheetContent
           id={sidebarId}
+          aria-modal="true"
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"

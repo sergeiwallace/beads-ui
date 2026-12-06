@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
 import { repoStore, type StoreHost, storeHost } from "../test/host-stores.ts";
 import { expect, type Served, serve, test } from "./fixtures.ts";
@@ -424,6 +425,229 @@ test.describe("the navigation drawer", () => {
           page.getByRole("heading", { level: 1, name: /Roadmap/ }),
           "navigating focuses the destination heading",
         ).toBeFocused();
+      } finally {
+        await target.close();
+      }
+    });
+  }
+});
+
+const DESTINATIONS = [
+  "Backlog",
+  "Sprints",
+  "Roadmap",
+  "Analytics",
+  "Review",
+  "Queue",
+  "Sessions",
+  "Board",
+] as const;
+
+const destination = (page: Page, name: string) =>
+  page.getByRole("heading", { level: 1, name, exact: true });
+
+async function expectDestination(page: Page, name: string, how: string) {
+  await expect(destination(page, name), `${how} to ${name} focuses its heading`).toBeFocused();
+  await expect(page.getByRole("main", { name, exact: true }), `main is named ${name}`).toHaveCount(
+    1,
+  );
+}
+
+test.describe("destination headings", () => {
+  test.skip(({ isMobile }) => isMobile, "each test sets its own device");
+
+  for (const size of [...NARROW, COARSE_WIDE]) {
+    const name = `${size.width}${size.touch === true ? " with a coarse pointer" : ""}`;
+    test(`moves focus to the destination heading after drawer navigation at ${name}`, async ({
+      browser,
+    }) => {
+      const target = await context(browser, size);
+      try {
+        const page = await open(target);
+        const drawer = page.getByRole("dialog", { name: "Navigation" });
+        for (const view of DESTINATIONS) {
+          await toggle(page).click();
+          await drawer.getByRole("link", { name: view, exact: true }).click();
+          await expect(drawer).toBeHidden();
+          await expectDestination(page, view, "drawer navigation");
+        }
+      } finally {
+        await target.close();
+      }
+    });
+  }
+
+  for (const size of WIDE) {
+    test(`moves focus to the destination heading after sidebar navigation at ${size.width}`, async ({
+      browser,
+    }) => {
+      const target = await context(browser, size);
+      try {
+        const page = await open(target);
+        for (const view of DESTINATIONS) {
+          await viewLink(page, view).click();
+          await expectDestination(page, view, "a pinned sidebar link");
+        }
+        await viewLink(page, "Queue").focus();
+        await page.keyboard.press("Enter");
+        await expectDestination(page, "Queue", "a keyboard-activated link");
+
+        await toRail(page);
+        await toggle(page).click();
+        await expectPanel(page, "open");
+        await viewLink(page, "Analytics").click();
+        await expectDestination(page, "Analytics", "an explicitly opened panel");
+        await expectPanel(page, "rail", "the explicit panel yields to the destination");
+      } finally {
+        await target.close();
+      }
+    });
+  }
+
+  test("keeps the detail title as the heading of an issue", async ({ browser }) => {
+    const target = await context(browser, WIDE[1] as Size);
+    try {
+      const page = await target.newPage();
+      await page.goto(
+        new URL(`issues/${encodeURIComponent(issueId)}?store=${REPOSITORY}`, rootUrl()).href,
+      );
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("A card on the board");
+    } finally {
+      await target.close();
+    }
+  });
+});
+
+const SCREEN_READER_MATRIX: readonly (Size & { touch?: boolean })[] = [...WIDE, ...NARROW];
+
+test.describe("the shell for assistive technology", () => {
+  test.skip(({ isMobile }) => isMobile, "each test sets its own device");
+
+  test("names every shell landmark and control for assistive technology", async ({ browser }) => {
+    test.setTimeout(240_000);
+    for (const size of SCREEN_READER_MATRIX) {
+      const at = `at ${size.width}`;
+      const target = await context(browser, size);
+      try {
+        const page = await open(target);
+        await loaded(page);
+        await expect(page.getByRole("banner"), `one banner ${at}`).toHaveCount(1);
+        await expect(page.getByRole("main"), `one main ${at}`).toHaveCount(1);
+        await expect(
+          page.getByRole("main"),
+          `main names its destination ${at}`,
+        ).toHaveAccessibleName("Board");
+
+        const opener = toggle(page);
+        await expect(opener, `the toggle reports its state ${at}`).toHaveAttribute(
+          "aria-expanded",
+          /^(true|false)$/,
+        );
+        const controlled = await opener.getAttribute("aria-controls");
+        expect(controlled, `the toggle names what it controls ${at}`).toBeTruthy();
+
+        const wide = size.width >= 1024;
+        if (wide) {
+          await expect(views(page), `the sidebar is a named navigation ${at}`).toBeVisible();
+          await expect(pin(page), `the pin reports its state ${at}`).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
+          expect(
+            await page.evaluate((id) => document.getElementById(id ?? "") !== null, controlled),
+            `the toggle controls the sidebar ${at}`,
+          ).toBe(true);
+        } else {
+          await opener.click();
+          const drawer = page.getByRole("dialog", { name: "Navigation" });
+          await expect(drawer).toBeVisible();
+          await expect(drawer, `the drawer is modal ${at}`).toHaveAttribute("aria-modal", "true");
+          await expect(drawer.getByRole("navigation", { name: "Views" })).toBeVisible();
+          expect(
+            await drawer.evaluate((element, id) => element.id === id, controlled),
+            `the toggle controls the drawer ${at}`,
+          ).toBe(true);
+          await page.keyboard.press("Escape");
+          await expect(drawer).toBeHidden();
+          await expect(opener).toBeFocused();
+        }
+
+        const bar = page.getByRole("banner");
+        await expect(bar.getByRole("button", { name: /^Search/ })).toHaveAttribute(
+          "aria-keyshortcuts",
+          /Control\+K/,
+        );
+        const account = bar.getByRole("button", { name: "Account", exact: true });
+        await expect(account, `Account opens a menu ${at}`).toHaveAttribute(
+          "aria-haspopup",
+          "menu",
+        );
+        await account.click();
+        await expect(account).toHaveAttribute("aria-expanded", "true");
+        const accountMenu = page.getByRole("menu", { name: "Account" });
+        await expect(accountMenu.getByRole("menuitem", { name: "Appearance" })).toHaveAttribute(
+          "aria-haspopup",
+          "menu",
+        );
+        await expect(accountMenu.getByRole("menuitem", { name: "Help" })).toHaveAttribute(
+          "aria-haspopup",
+          "menu",
+        );
+        await page.keyboard.press("Escape");
+        await expect(accountMenu).toBeHidden();
+        await expect(account, `closing Account returns focus ${at}`).toBeFocused();
+
+        const more = bar.getByRole("button", { name: "More", exact: true });
+        if (await more.isVisible()) {
+          await expect(more).toHaveAttribute("aria-haspopup", "menu");
+          await more.click();
+          const moreMenu = page.getByRole("menu", { name: "More" });
+          await expect(moreMenu.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(moreMenu).toBeHidden();
+          await expect(more, `closing More returns focus ${at}`).toBeFocused();
+        } else {
+          await expect(bar.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+        }
+      } finally {
+        await target.close();
+      }
+    }
+  });
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844, touch: true },
+  ]) {
+    test(`passes an axe scan of the shell at ${size.width}`, async ({ browser }) => {
+      const target = await context(browser, size);
+      try {
+        const page = await open(target);
+        await loaded(page);
+        const scan = async (state: string, skip: string[] = []) => {
+          const result = await new AxeBuilder({ page })
+            .exclude('[aria-label="Board columns"]')
+            .disableRules(skip)
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+            .analyze();
+          expect(
+            result.violations.map((violation) => ({
+              id: violation.id,
+              targets: violation.nodes.map((node) => node.target.join(" ")),
+            })),
+            `axe finds nothing ${state} at ${size.width}`,
+          ).toEqual([]);
+        };
+        await scan("with the shell at rest");
+        if (size.width < 1024) {
+          await toggle(page).click();
+          await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+          await scan("with the drawer open");
+        } else {
+          await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+          await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
+          await scan("with the Account menu open", ["region"]);
+        }
       } finally {
         await target.close();
       }
