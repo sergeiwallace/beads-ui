@@ -250,7 +250,7 @@ Apply D-3 after Phase 2's navigation entry point passes the viewport matrix. Sli
 |---|---|---|---|---|
 | 1 | N/A | Update Design Overview with deployed behavior | - [ ] | After implementation |
 | 2 | 1 | Board fit, actual browser zoom, compact tab matrix and behavior parity | - [ ] | Phase 1 exit gate |
-| 3 | 2 | D-1 and D-2, navigation parity, focus, dismissal and pin persistence | - [ ] | Phase 2 exit gate |
+| 3 | 2 | D-1 and D-2, navigation parity, focus, dismissal and pin persistence | - [ ] | Phase 2 exit gate. Slice 2B's eight `app-shell.spec.ts` cases pass, and the 1440 board specs run with the panel pinned by default. Left: slice 2A, the screen reader pass, and a destination heading for views without an `h1` (drawer navigation focuses `main` there). |
 | 4 | 3 | D-3, inventory authority, partial reads and document detail boundaries | - [ ] | Phase 3 exit gate |
 
 **Audit completed:** Pending implementation.
