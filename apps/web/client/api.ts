@@ -34,6 +34,7 @@ export interface ApiErrorBody {
   retry?: boolean;
   /** The store a failed read of one issue addressed (server/routes.ts issueRoute). */
   repository?: string;
+  repositories?: string[];
 }
 
 /** How one store's read went in a board read: its issue count, or the error it failed with. */

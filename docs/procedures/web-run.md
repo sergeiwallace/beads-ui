@@ -535,8 +535,12 @@ in `writes.jsonl` in the state directory. A dispatch route also refuses a reques
 `Tailscale-User-Login` is not on `[auth] dispatch_identities`.
 
 An issue route names its store with `?store=<repository>`, the repository as the board names it.
-With one store open the parameter may be left out; with several, a request without it is refused
-with a 400, and a request naming a store that is not open with a 404.
+With one store open the parameter may be left out; with several, a write without it is refused
+with a 400, and a request naming a store that is not open with a 404. `GET /api/issues/:id`
+without it reads the id in every open store: one store holding it answers as if named, two or
+more answer 409 `several-stores` with their `repositories`, and none answers 404. The issue page
+does the same for a link without its store: it adds the store to the URL, offers a link to each
+store holding the id, or says no open store holds it.
 
 | Route | What it does |
 |---|---|

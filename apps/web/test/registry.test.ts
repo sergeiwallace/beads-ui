@@ -235,6 +235,19 @@ describe("reading every open store", () => {
       expect.objectContaining({ repository: "beta", ok: false }),
     ]);
   });
+
+  it("should name the store that could not be read, never claim no store holds it, when an issue is asked for without its store", async () => {
+    await allow(["alpha", "beta"]);
+    const failing = await scriptedBd(
+      `[ "$DIR" = ${shQuote(store("beta").dir)} ] && { echo "Error: database is locked" >&2; exit 1; }`,
+    );
+    cleanup.push(failing.remove);
+    const started = await start(elsewhere, { bdEnv: failing.env });
+
+    const shown = await get(started, "/api/issues/alpha-nothere");
+    expect(shown.status).toBe(502);
+    expect(shown.body.error).toMatchObject({ kind: "failed", repository: "beta" });
+  });
 });
 
 describe("writing to an issue's own store", () => {
@@ -290,11 +303,13 @@ describe("writing to an issue's own store", () => {
     expect(after.metadata?.rank).toBeUndefined();
   });
 
-  it("should refuse an issue read or write that names no store while several are open", async () => {
+  it("should read an issue that names no store from the one open store holding it, and still refuse such a write while several are open", async () => {
     await allow(["alpha", "beta"]);
     const a = await store("alpha").create("Unaddressed");
     const started = await start(elsewhere);
-    expect((await get(started, `/api/issues/${a}`)).status).toBe(400);
+    const read = await get(started, `/api/issues/${a}`);
+    expect(read.status).toBe(200);
+    expect(read.body.repository).toBe("alpha");
     const write = await post(started, `/api/issues/${a}/status`, { to: "blocked", shown: "open" });
     expect(write.status).toBe(400);
     expect((await store("alpha").show(a)).status).toBe("open");

@@ -156,6 +156,15 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
   ],
   ["stores.spec.ts", "should keep showing the other stores and name the one that cannot be read"],
   ["stores.spec.ts", "should keep two issues with one id apart and write each to its own store"],
+  [
+    "stores.spec.ts",
+    "should open an issue linked without its store when one open store holds it, and add the store to the URL",
+  ],
+  [
+    "stores.spec.ts",
+    "should ask which store to open when several open stores hold the linked id, and open the one chosen",
+  ],
+  ["stores.spec.ts", "should refuse an issue linked without its store when no open store holds it"],
   ["tabs.spec.ts", "should hold one event stream for two tabs and deliver each change to both"],
   [
     "tabs.spec.ts",
