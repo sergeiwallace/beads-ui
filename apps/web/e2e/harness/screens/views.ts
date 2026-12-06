@@ -59,7 +59,7 @@ export const VIEW_SCREENS: readonly Screen<unknown>[] = [
       rows: cards,
       states: {
         async "dialog:command-palette"(page) {
-          await page.getByRole("button", { name: /^Commands/ }).click();
+          await page.getByRole("button", { name: /^Search/ }).click();
           await page.getByRole("dialog", { name: "Command palette" }).waitFor();
         },
         async "menu:move-to"(page) {

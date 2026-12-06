@@ -222,6 +222,8 @@ Locate the banner, controls, navigation, links, tooltips, menu items and dialog 
 - When a user toggles the pin at wide width, the app shall reserve or release panel space and retain the preference across a same-origin, same-base reload. Verify the cookie path on each mount and that opening or closing a preview leaves the stored pin untouched. If the viewport becomes narrow or the input is coarse, then navigation shall be a button-operated modal drawer without taking board width. If persistence is unavailable, then pinning shall still work for the current page.
 - While the Sheet is open, Tab and Shift+Tab shall cycle within it. When the drawer closes, focus shall return to its opener. When a link navigates, focus shall reach the destination heading. When the user tabs to the board past a temporary wide panel, the panel shall yield before it can cover the focused control. When a screen reader encounters the navigation toggle, it shall report its name and expansion state.
 
+> **Post-build review:** founding-ask-narrowed: Phase 2 acceptance criteria "When Account opens, Sign out and, once available, “Sign out everywhere” shall be reachable as `menuitem`s": cannot be built: the browser sign-in was removed after this design was written ([web app design, superseded sign-in](beads-ui-web-app-design.md)), so there is no browser session for Sign out to end. Account states that access has no sign-in and that the tailnet controls it.
+
 **Exit gate:** Run `npm run test:e2e -w apps/web -- app-shell.spec.ts responsive-board.spec.ts responsive-views.spec.ts`, including the matrix above. Verify the five-column fit at 1440 CSS px with the panel pinned. Check landmarks, expanded/current announcements and focus with a screen reader, and check hover, keyboard and touch dismissal in their respective layouts.
 
 ### Phase 3: Unified project view
@@ -250,7 +252,7 @@ Apply D-3 after Phase 2's navigation entry point passes the viewport matrix. Sli
 |---|---|---|---|---|
 | 1 | N/A | Update Design Overview with deployed behavior | - [ ] | After implementation |
 | 2 | 1 | Board fit, actual browser zoom, compact tab matrix and behavior parity | - [ ] | Phase 1 exit gate |
-| 3 | 2 | D-1 and D-2, navigation parity, focus, dismissal and pin persistence | - [ ] | Phase 2 exit gate. Slice 2B's eight `app-shell.spec.ts` cases pass, and the 1440 board specs run with the panel pinned by default. Left: slice 2A, the screen reader pass, and a destination heading for views without an `h1` (drawer navigation focuses `main` there). |
+| 3 | 2 | D-1 and D-2, navigation parity, focus, dismissal and pin persistence | - [ ] | Phase 2 exit gate. Slice 2B's eight `app-shell.spec.ts` cases pass, and the 1440 board specs run with the panel pinned by default. Slice 2A's three `app-shell.spec.ts` cases pass with `shell.spec.ts`: the store picker and grouped views are in the sidebar, Search covers views, stores, commands and loaded issues, and Account holds the access note, Appearance and Help. Sign out is not built, because the browser sign-in it ends was removed. The variable action is Refresh, and a 200 CSS px window forces it into More. Left: the Projects index (Phase 3A), the screen reader pass, and a destination heading for views without an `h1` (drawer navigation focuses `main` there). |
 | 4 | 3 | D-3, inventory authority, partial reads and document detail boundaries | - [ ] | Phase 3 exit gate |
 
 **Audit completed:** Pending implementation.

@@ -30,6 +30,7 @@ import {
 } from "@sergeiwallace/beads-ui-web-ui";
 import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { ApiFailure, api, dispatchApi, type ReviewPayload } from "./api.ts";
+import { REFRESH_EVENT } from "./shell.tsx";
 
 const KEYMAP_STORAGE = "beads-ui.keymap";
 const SHORTCUTS = [...DEFAULT_SHORTCUTS, ...REVIEW_SHORTCUTS];
@@ -200,10 +201,12 @@ export function ReviewPage({
   useEffect(() => {
     load();
     window.addEventListener("focus", load);
+    window.addEventListener(REFRESH_EVENT, load);
     const onPop = () => send({ type: "open-url", query: window.location.search });
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("focus", load);
+      window.removeEventListener(REFRESH_EVENT, load);
       window.removeEventListener("popstate", onPop);
     };
   }, [load]);

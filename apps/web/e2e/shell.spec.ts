@@ -9,7 +9,6 @@ interface Cell {
   height: number;
   scale: number;
   touch?: boolean;
-  overflows?: readonly string[];
 }
 
 const CELLS: readonly Cell[] = [
@@ -19,7 +18,7 @@ const CELLS: readonly Cell[] = [
   { name: "1280 desktop", width: 1280, height: 800, scale: 1 },
   { name: "1920 wide", width: 1920, height: 1080, scale: 1 },
   { name: "390 phone", width: 390, height: 844, scale: 3, touch: true },
-  { name: "1280 at 500% zoom", width: 256, height: 160, scale: 5, overflows: ["Commands"] },
+  { name: "1280 at 500% zoom", width: 256, height: 160, scale: 5 },
 ];
 
 const BASE_UI_ANIMATIONS_OFF = "BASE_UI_ANIMATIONS_DISABLED";
@@ -116,19 +115,17 @@ for (const cell of CELLS) {
 
       const bar = page.getByRole("banner");
       const more = bar.getByRole("button", { name: "More" });
-      const commands = bar.getByRole("button", { name: /^Commands/ });
-      const appearance = bar.getByRole("button", { name: "Appearance", exact: true });
+      const search = bar.getByRole("button", { name: /^Search/ });
+      const refresh = bar.getByRole("button", { name: "Refresh", exact: true });
       const stamp = bar.getByText(/^as of /).filter({ visible: true });
-      const commandsInBar = (await commands.count()) === 1;
-      const appearanceInBar = (await appearance.count()) === 1;
+      await expect.soft(search, "Search stays in the bar").toBeVisible();
+      await expect
+        .soft(bar.getByRole("button", { name: "Account" }), "Account stays in the bar")
+        .toBeVisible();
+      const refreshInBar = (await refresh.count()) === 1;
       const stampInBar = (await stamp.count()) === 1;
-      if (cell.overflows !== undefined) {
-        expect
-          .soft(commandsInBar ? [] : ["Commands"], "what this width moves into More")
-          .toEqual(cell.overflows);
-      }
 
-      if (commandsInBar && stampInBar && appearanceInBar) {
+      if (refreshInBar && stampInBar) {
         await expect.soft(more, "no More menu while everything fits").toHaveCount(0);
       } else {
         await more.click();
@@ -136,14 +133,9 @@ for (const cell of CELLS) {
         if (!stampInBar) {
           await expect.soft(menu.getByText(/^as of /), "the stamp is in More").toBeVisible();
         }
-        if (!commandsInBar) {
+        if (!refreshInBar) {
           await expect
-            .soft(menu.getByRole("menuitem", { name: "Commands" }), "Commands is in More")
-            .toBeVisible();
-        }
-        if (!appearanceInBar) {
-          await expect
-            .soft(menu.getByRole("menuitem", { name: "Appearance" }), "Appearance is in More")
+            .soft(menu.getByRole("menuitem", { name: "Refresh" }), "Refresh is in More")
             .toBeVisible();
         }
         await page.keyboard.press("Escape");
@@ -151,14 +143,9 @@ for (const cell of CELLS) {
         await expect.soft(more, "Escape returns focus to More").toBeFocused();
       }
 
-      if (commandsInBar) {
-        await commands.click();
-      } else {
-        await more.click();
-        await page.getByRole("menuitem", { name: "Commands" }).click();
-      }
+      await search.click();
       const palette = page.getByRole("dialog", { name: "Command palette" });
-      await expect.soft(palette, "Commands opens the palette from where it is").toBeVisible();
+      await expect.soft(palette, "Search opens the palette").toBeVisible();
       await page.keyboard.press("Escape");
       await expect(palette).toBeHidden();
 
@@ -227,23 +214,20 @@ test("should name every bar control and reach the bar and its menus from the key
     }
 
     const order: string[] = [];
-    for (let step = 0; step < 30 && !order.some((name) => name.startsWith("Commands")); step += 1) {
+    for (let step = 0; step < 30 && !order.includes("Account"); step += 1) {
       await page.keyboard.press("Tab");
       order.push(
         await page.evaluate(() => {
           const active = document.activeElement;
           if (active === null || active.closest("header") === null) return "";
-          if (active instanceof HTMLSelectElement) return "Store";
           return active.getAttribute("aria-label") ?? (active.textContent ?? "").trim();
         }),
       );
     }
-    const inBar = order.filter((name) => name !== "");
-    expect(inBar[0]).toBe("Toggle Sidebar");
-    expect(inBar).toContain("Store");
-    expect(inBar.findIndex((name) => name.startsWith("Commands"))).toBeGreaterThan(
-      inBar.indexOf("Store"),
-    );
+    const inBar = order
+      .filter((name) => name !== "")
+      .map((name) => (name.startsWith("Search") ? "Search" : name));
+    expect(inBar).toEqual(["Toggle Sidebar", "Search", "Refresh", "Account"]);
   } finally {
     await page.context().close();
   }

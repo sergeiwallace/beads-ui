@@ -21,6 +21,8 @@ const COARSE_WIDE = { width: 1280, height: 800, touch: true };
 
 const BASE_UI_ANIMATIONS_OFF = "BASE_UI_ANIMATIONS_DISABLED";
 const REPOSITORY = "shell-store";
+const OTHER_REPOSITORY = "other-store";
+const SHARED_TITLE = "Shared title card";
 const COOKIE = "sidebar_state";
 const OPEN_WIDTH = 200;
 const RAIL_WIDTH = 64;
@@ -29,13 +31,19 @@ let host: StoreHost;
 let root: Served;
 let mounted: Served;
 let issueId: string;
+let otherOnlyId: string;
 
 test.beforeAll(async () => {
   test.setTimeout(240_000);
   host = await storeHost();
   const store = await repoStore(join(host.root, REPOSITORY), { prefix: "shell" });
+  const other = await repoStore(join(host.root, OTHER_REPOSITORY), { prefix: "other" });
   issueId = await store.create("A card on the board");
-  const options = { allowRepos: [REPOSITORY], env: { HOME: host.home } };
+  await store.create(SHARED_TITLE);
+  await other.create(SHARED_TITLE);
+  otherOnlyId = await other.create("Only in the other store");
+  await host.inventory([{ prefix: "other", dir: other.dir }]);
+  const options = { allowRepos: [REPOSITORY, OTHER_REPOSITORY], env: { HOME: host.home } };
   root = await serve(store.dir, join(host.root, "config-root"), options);
   mounted = await serve(store.dir, join(host.root, "config-mounted"), {
     ...options,
@@ -214,7 +222,7 @@ test.describe("the sidebar at wide widths with a fine pointer", () => {
 
         await viewLink(page, "Backlog").focus();
         await page.keyboard.press("Tab");
-        await expect(viewLink(page, "Roadmap")).toBeFocused();
+        await expect(viewLink(page, "Sprints")).toBeFocused();
         await page.mouse.move(900, 500);
         await page.waitForTimeout(300);
         await expectPanel(page, "open", "focus inside keeps the preview after the pointer leaves");
@@ -303,7 +311,9 @@ test.describe("the sidebar at wide widths with a fine pointer", () => {
     const target = await context(browser, WIDE[1] as Size);
     try {
       const page = await target.newPage();
-      await page.goto(new URL(`issues/${encodeURIComponent(issueId)}`, rootUrl()).href);
+      await page.goto(
+        new URL(`issues/${encodeURIComponent(issueId)}?store=${REPOSITORY}`, rootUrl()).href,
+      );
       await page.getByRole("button", { name: "Write a prompt" }).click();
       const editor = page.getByRole("textbox", { name: "Prompt text" });
       await editor.click();
@@ -405,9 +415,11 @@ test.describe("the navigation drawer", () => {
         await expect(toggle(page), "Close returns focus to the toggle").toBeFocused();
 
         await toggle(page).click();
+        await drawer.getByRole("combobox", { name: "Store" }).selectOption(REPOSITORY);
+        await expect(page).toHaveURL(new RegExp(`/\\?store=${REPOSITORY}$`));
         await drawer.getByRole("link", { name: "Roadmap", exact: true }).click();
         await expect(drawer).toBeHidden();
-        await expect(page).toHaveURL(/\/roadmap$/);
+        await expect(page).toHaveURL(new RegExp(`/roadmap\\?store=${REPOSITORY}$`));
         await expect(
           page.getByRole("heading", { level: 1, name: /Roadmap/ }),
           "navigating focuses the destination heading",
@@ -417,4 +429,231 @@ test.describe("the navigation drawer", () => {
       }
     });
   }
+});
+
+const MOUNTS = [
+  { base: "/", url: rootUrl },
+  { base: "/beads/", url: mountedUrl },
+];
+const MATRIX: readonly (Size & { touch?: boolean })[] = [...WIDE, ...NARROW];
+const FORCED_WIDTH = 200;
+
+const palette = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
+const searchButton = (page: Page) =>
+  page.getByRole("banner").getByRole("button", { name: /^Search/ });
+
+async function loaded(page: Page) {
+  await expect(page.getByRole("link", { name: "A card on the board" })).toBeVisible();
+}
+
+test.describe("navigation and search", () => {
+  test.skip(({ isMobile }) => isMobile, "each test sets its own device");
+
+  test("keeps existing links, filters and shortcuts under both mount paths", async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    for (const mount of MOUNTS) {
+      const target = await context(browser, WIDE[1] as Size);
+      try {
+        const page = await open(target, mount.url());
+        const at = (path: string) => `${new URL(mount.url()).origin}${mount.base}${path}`;
+        const nav = views(page);
+        await expect(
+          nav.getByRole("group", { name: "Project views" }).getByRole("link"),
+        ).toHaveText(["Board", "Backlog", "Sprints", "Roadmap", "Analytics"]);
+        await expect(
+          nav.getByRole("group", { name: "Work coordination" }).getByRole("link"),
+        ).toHaveText(["Review", "Queue", "Sessions"]);
+        await expect(viewLink(page, "Board")).toHaveAttribute("aria-current", "page");
+        await expect(
+          page.getByRole("banner").getByRole("combobox", { name: "Store" }),
+          "the store switcher leaves the top bar",
+        ).toHaveCount(0);
+
+        const store = nav.getByRole("combobox", { name: "Store" });
+        await store.selectOption(OTHER_REPOSITORY);
+        await expect(page).toHaveURL(at(`?store=${OTHER_REPOSITORY}`));
+        await expect(viewLink(page, "Board")).toHaveAttribute("aria-current", "page");
+        await expect(viewLink(page, "Backlog")).toHaveAttribute(
+          "href",
+          `${mount.base}backlog?store=${OTHER_REPOSITORY}`,
+        );
+        await viewLink(page, "Backlog").click();
+        await expect(page).toHaveURL(at(`backlog?store=${OTHER_REPOSITORY}`));
+        await expect(viewLink(page, "Backlog")).toHaveAttribute("aria-current", "page");
+        await expect(viewLink(page, "Board")).not.toHaveAttribute("aria-current");
+
+        const [opened] = await Promise.all([
+          target.waitForEvent("page"),
+          viewLink(page, "Queue").click({ modifiers: ["ControlOrMeta"] }),
+        ]);
+        await expect(opened).toHaveURL(at(`queue?store=${OTHER_REPOSITORY}`));
+        await opened.close();
+        await expect(page, "a modified click leaves this page where it is").toHaveURL(
+          at(`backlog?store=${OTHER_REPOSITORY}`),
+        );
+
+        await page.goBack();
+        await expect(page).toHaveURL(at(`?store=${OTHER_REPOSITORY}`));
+        await expect(viewLink(page, "Board")).toHaveAttribute("aria-current", "page");
+        await expect(store).toHaveValue(OTHER_REPOSITORY);
+        await page.goForward();
+        await expect(page).toHaveURL(at(`backlog?store=${OTHER_REPOSITORY}`));
+        await expect(viewLink(page, "Backlog")).toHaveAttribute("aria-current", "page");
+
+        await page.goto(at(`queue?store=${OTHER_REPOSITORY}&blocked=1`));
+        await expect(viewLink(page, "Queue")).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("checkbox", { name: "Blocked only" })).toBeChecked();
+        await expect(store).toHaveValue(OTHER_REPOSITORY);
+        await store.selectOption("");
+        await expect(page).toHaveURL(at("queue"));
+        await expect(viewLink(page, "Queue")).toHaveAttribute("aria-current", "page");
+
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await page.keyboard.press("ControlOrMeta+k");
+        await expect(palette(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(palette(page)).toBeHidden();
+        const before = await navWidth(page);
+        await page.keyboard.press("ControlOrMeta+b");
+        await expect
+          .poll(() => navWidth(page), { message: "Ctrl/Cmd+B collapses" })
+          .toBeLessThan(before);
+        await page.keyboard.press("ControlOrMeta+b");
+        await expect.poll(() => navWidth(page), { message: "Ctrl/Cmd+B expands" }).toBe(before);
+      } finally {
+        await target.close();
+      }
+    }
+  });
+
+  test("searches loaded issues and views across store scope", async ({ browser }) => {
+    const target = await context(browser, WIDE[1] as Size);
+    try {
+      const page = await open(target);
+      await loaded(page);
+      const dialog = palette(page);
+      const field = dialog.getByRole("combobox");
+      const options = dialog.getByRole("option");
+      await expect(searchButton(page)).toHaveAttribute("aria-keyshortcuts", /Control\+K/);
+      await searchButton(page).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText(/all 2 stores/), "search states its scope").toBeVisible();
+
+      await field.fill("shared title");
+      await expect(options).toHaveCount(2);
+      await expect(options.filter({ hasText: REPOSITORY })).toHaveCount(1);
+      await expect(options.filter({ hasText: OTHER_REPOSITORY })).toHaveCount(1);
+
+      await field.fill("backlog");
+      await expect(dialog.getByRole("option", { name: /^Go to Backlog/ })).toBeVisible();
+
+      await field.fill(OTHER_REPOSITORY);
+      await expect(
+        dialog.getByRole("option", { name: new RegExp(`^Switch to ${OTHER_REPOSITORY}`) }),
+      ).toBeVisible();
+
+      await field.fill("zz no such thing");
+      await expect(options).toHaveCount(0);
+      await expect(dialog.getByRole("status")).toHaveText(
+        /No match for .*zz no such thing.* all 2 stores/,
+      );
+      await field.fill("only in the other");
+      await expect(options).toHaveCount(1);
+      await expect(options).toContainText(OTHER_REPOSITORY);
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeHidden();
+      await expect(page).toHaveURL(
+        new RegExp(`/issues/${otherOnlyId}\\?store=${OTHER_REPOSITORY}$`),
+      );
+
+      await page.goto(`${rootUrl()}?store=${REPOSITORY}`);
+      await loaded(page);
+      await searchButton(page).focus();
+      await page.keyboard.press("s");
+      await expect(dialog, "typing on Search opens it").toBeVisible();
+      await expect(field).toHaveValue("s");
+      await field.fill("shared title");
+      await expect(options).toHaveCount(1);
+      await expect(options).toContainText(REPOSITORY);
+      await expect(dialog.getByText(new RegExp(`loaded from ${REPOSITORY}`))).toBeVisible();
+      await field.fill("only in the other");
+      await expect(options).toHaveCount(0);
+      await expect(dialog.getByRole("status")).toContainText(REPOSITORY);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(dialog).toBeVisible();
+      await expect(field, "Ctrl/Cmd+K opens an empty search").toHaveValue("");
+    } finally {
+      await target.close();
+    }
+  });
+
+  test("exposes account and overflow actions as menuitems", async ({ browser }) => {
+    test.setTimeout(240_000);
+    for (const size of MATRIX) {
+      const target = await context(browser, size);
+      try {
+        const page = await open(target);
+        await loaded(page);
+        const bar = page.getByRole("banner");
+        await bar.getByRole("button", { name: "Account" }).click();
+        const account = page.getByRole("menu", { name: "Account" });
+        await expect(account.getByText(/tailnet/), "Account states the access").toBeVisible();
+        await expect(account.getByRole("menuitem", { name: "Appearance" })).toBeVisible();
+        await account.getByRole("menuitem", { name: "Help" }).click();
+        await expect(page.getByRole("menuitem", { name: "Usage guide" })).toHaveAttribute(
+          "href",
+          /^https:\/\//,
+        );
+        await page.getByRole("menuitem", { name: /^Search and commands/ }).click();
+        await expect(palette(page), `Help opens search at ${size.width}`).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(palette(page)).toBeHidden();
+
+        const refresh = bar.getByRole("button", { name: "Refresh" });
+        const more = bar.getByRole("button", { name: "More" });
+        await expect
+          .poll(async () => (await refresh.isVisible()) || (await more.isVisible()))
+          .toBe(true);
+        const reread = page.waitForResponse((response) =>
+          new URL(response.url()).pathname.endsWith("/api/board"),
+        );
+        if (await refresh.isVisible()) {
+          await refresh.click();
+        } else {
+          await more.click();
+          await page.getByRole("menuitem", { name: "Refresh" }).click();
+        }
+        expect((await reread).ok(), `Refresh re-reads at ${size.width}`).toBe(true);
+      } finally {
+        await target.close();
+      }
+    }
+
+    const target = await context(browser, WIDE[1] as Size);
+    try {
+      const page = await open(target);
+      await loaded(page);
+      const bar = page.getByRole("banner");
+      const refresh = bar.getByRole("button", { name: "Refresh" });
+      const more = bar.getByRole("button", { name: "More" });
+      await expect(more, "nothing overflows at 1280").toHaveCount(0);
+      await refresh.focus();
+      await page.setViewportSize({ width: FORCED_WIDTH, height: 800 });
+      await expect(refresh, "Refresh leaves the bar when it no longer fits").toHaveCount(0);
+      await expect(more, "focus moves to More with the action").toBeFocused();
+      await more.click();
+      await expect(page.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(refresh, "Refresh returns inline once it fits").toBeVisible();
+      await expect(more).toHaveCount(0);
+    } finally {
+      await target.close();
+    }
+  });
 });
