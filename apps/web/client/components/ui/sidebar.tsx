@@ -27,7 +27,6 @@ const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 const PREVIEW_DELAY_MS = 100;
 
-/** How a wide, unpinned panel is open: previewed under the pointer or opened from the toggle. */
 type Preview = "hover" | "explicit" | null;
 
 type SidebarContextProps = {
@@ -63,11 +62,6 @@ function useSidebar() {
   return context;
 }
 
-/**
- * The pin preference for this mount. The cookie's path is the app's base path, and its value
- * names that base too, so a `/beads/` mount ignores the root mount's cookie it also receives.
- * Where cookies are unavailable the pin starts pinned and lives in memory for the page.
- */
 function sidebarCookiePinned(): boolean {
   let cookies: string;
   try {
@@ -90,11 +84,10 @@ function sidebarCookiePinned(): boolean {
   return true;
 }
 
-/** Records the pin for this mount; returns false where cookies are unavailable. */
 function writePinCookie(pinned: boolean): boolean {
   const value = encodeURIComponent(`${pinned ? "pinned" : "unpinned"}:${base}`);
   try {
-    // biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its state in a cookie, scoped here to the app's base path
+    // biome-ignore lint/suspicious/noDocumentCookie: shadcn's sidebar keeps its open state in a cookie, scoped here to the app's base path
     document.cookie = `${SIDEBAR_COOKIE_NAME}=${value}; path=${base}; max-age=${SIDEBAR_COOKIE_MAX_AGE}; samesite=lax`;
     return true;
   } catch {
@@ -121,7 +114,6 @@ function SidebarProvider({
   ...props
 }: React.ComponentProps<"div"> & {
   defaultPinned?: boolean;
-  /** Where focus goes when a drawer link navigates: the destination's heading. */
   navigationFocus?: () => HTMLElement | null;
 }) {
   const isMobile = useIsMobile();
@@ -481,7 +473,6 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
   );
 }
 
-/** Pins the wide panel open beside the page, or releases it back to the rail. */
 function SidebarPin({ className, ...props }: React.ComponentProps<typeof Button>) {
   const { pinned, togglePin } = useSidebar();
 

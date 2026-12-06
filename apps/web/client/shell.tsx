@@ -63,10 +63,6 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
 
 const HEADING_WAIT_MS = 10_000;
 
-/**
- * Focus for a drawer navigation: the destination view's heading, or the main region until a
- * heading that loads with the view's data arrives, which then takes focus if it is still there.
- */
 export function focusDestination(): HTMLElement | null {
   const main = document.querySelector("main");
   if (!(main instanceof HTMLElement)) return null;

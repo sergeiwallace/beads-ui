@@ -1,6 +1,5 @@
 import * as React from "react";
 
-/** The drawer applies below 64rem of app width or when the primary pointer is coarse. */
 const DRAWER_QUERY = "(max-width: 63.99rem), (pointer: coarse)";
 
 export function useIsMobile() {

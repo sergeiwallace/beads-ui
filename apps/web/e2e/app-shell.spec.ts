@@ -109,7 +109,6 @@ async function geometry(page: Page) {
   return { x: box.x, y: box.y, width: box.width, height: box.height, ...scroll };
 }
 
-/** Unpins the sidebar and moves the pointer onto the page so it settles on the rail. */
 async function toRail(page: Page) {
   if ((await pin(page).count()) === 0 || !(await pin(page).isVisible())) {
     await toggle(page).click();
