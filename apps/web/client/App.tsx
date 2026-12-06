@@ -66,10 +66,12 @@ import {
   HandoffPending,
   type IssuePayload,
   type IssueRef,
+  type ProjectTarget,
   type StoredIssue,
   type StoreRead,
 } from "./api.ts";
 import { base } from "./base.ts";
+import { ProjectsView } from "./projects.tsx";
 import { ReviewPage, shortcutCommand, TaskComposer, TaskHandoff, useKeymap } from "./review.tsx";
 import {
   AccountMenu,
@@ -87,6 +89,7 @@ import {
 
 /** The views with a page of their own, in the order the nav lists them. */
 const VIEWS = [
+  { view: "projects", label: "Projects", path: "projects", group: "Projects" },
   { view: "board", label: "Board", path: "", group: "Project views" },
   { view: "backlog", label: "Backlog", path: "backlog", group: "Project views" },
   { view: "sprints", label: "Sprints", path: "sprints", group: "Project views" },
@@ -760,6 +763,12 @@ export function App() {
     () => api.queueView(queueBlocked),
     Math.max(10, meta?.refreshSeconds ?? 10),
   );
+  const projects = useViewRead(
+    route.view === "projects",
+    "projects",
+    () => api.projects(),
+    Math.max(10, meta?.refreshSeconds ?? 10),
+  );
   const heldPath = route.view === "held" ? route.path : "";
   const held = useViewRead(route.view === "held", `held ${heldPath}`, () => api.heldItem(heldPath));
   const [sprintMode, setSprintMode] = useState<SprintMode>("board");
@@ -1096,6 +1105,24 @@ export function App() {
       go: () => navigate({ view: entry.view, store: listStore }),
     })),
   }));
+  const projectsEntry = {
+    view: "projects",
+    label: "Projects",
+    href: hrefOf({ view: "projects", store: listStore }),
+    current: route.view === "projects",
+    go: () => navigate({ view: "projects", store: listStore }),
+  };
+  const targetRoute = (target: ProjectTarget): Route =>
+    target.view === "held"
+      ? { view: "held", path: target.path ?? "" }
+      : { view: target.view, store: target.store, query: target.query };
+  const projectLinks = {
+    href: (target: ProjectTarget) => hrefOf(targetRoute(target)),
+    go: (target: ProjectTarget) => {
+      navigate(targetRoute(target));
+      window.requestAnimationFrame(() => focusDestination()?.focus());
+    },
+  };
   const destination = VIEWS.find((entry) => entry.view === route.view)?.label;
   const loadedCount = state.issues.length;
   const searchedStores =
@@ -1108,6 +1135,7 @@ export function App() {
   return (
     <SidebarProvider defaultPinned={sidebarCookiePinned()} navigationFocus={focusDestination}>
       <AppSidebar
+        projects={projectsEntry}
         groups={viewGroups}
         store={{
           repositories,
@@ -1257,6 +1285,14 @@ export function App() {
                 />
               )}
             </SprintView>
+          )}
+          {route.view === "projects" && (
+            <ProjectsView
+              data={projects.data}
+              error={projects.error}
+              links={projectLinks}
+              onRetry={() => window.dispatchEvent(new Event(REFRESH_EVENT))}
+            />
           )}
           {route.view === "queue" && (
             <>
