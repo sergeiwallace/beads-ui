@@ -33,8 +33,9 @@ async function board(on: RunningServer, signal?: AbortSignal) {
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
-const listCalls = async () =>
-  (await readFile(slow.calls, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+const lines = async (file: string) =>
+  (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+const listCalls = () => lines(slow.calls);
 
 beforeAll(async () => {
   store = await createStore("queue");
@@ -57,8 +58,15 @@ afterAll(async () => {
 });
 
 describe("one store's bd calls", () => {
-  it("should answer four Board reads made at once, none timing out, when each bd list takes 3 s and the store runs one at a time", async () => {
-    await host.write(hosts());
+  it("should answer four Board reads made at once, none timing out, when each bd list takes 3 s and the store runs one at a time", async ({
+    task,
+  }) => {
+    const budgetSeconds = task.timeout / 1000;
+    await host.write(
+      hosts(
+        `[web]\nbd_call_timeout_seconds = ${budgetSeconds}\nbd_queue_wait_seconds = ${budgetSeconds}`,
+      ),
+    );
     slow = await lockedBd(["list"], 3);
     const on = await start();
 
@@ -66,7 +74,8 @@ describe("one store's bd calls", () => {
 
     expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
     expect(await listCalls()).toBe(8);
-  }, 120_000);
+    expect(await lines(slow.overlaps)).toBe(0);
+  });
 
   it("should answer a read that waited longer than [web] bd_queue_wait_seconds with a failure naming the wait, read at the call", async () => {
     await host.write(hosts());

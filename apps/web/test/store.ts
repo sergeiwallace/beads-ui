@@ -162,6 +162,7 @@ export const slowBd = (subcommands: readonly string[], seconds: number): Promise
 export interface LockedBd extends WrappedBd {
   /** One line per call of a named subcommand, written once it holds the store and starts. */
   calls: string;
+  overlaps: string;
 }
 
 /**
@@ -173,13 +174,16 @@ export async function lockedBd(subcommands: readonly string[], seconds: number):
   const dir = await mkdtemp(join(tmpdir(), "beads-ui-web-locked-bd-"));
   const lock = join(dir, "store.lock");
   const calls = join(dir, "calls");
+  const overlaps = join(dir, "overlaps");
+  const run = `sh -c 'echo "$1" >> "${calls}"; sleep ${seconds}; exec "$0" "$@"' "$REAL" "$@"`;
   const wrapped = await wrappedBd(
     subcommands,
-    `exec flock '${lock}' sh -c 'echo "$1" >> "${calls}"; sleep ${seconds}; exec "$0" "$@"' "$REAL" "$@"`,
+    `flock -n -E 75 '${lock}' ${run}; held=$?; [ "$held" = 75 ] || exit "$held"; echo "$1" >> '${overlaps}'; exec flock '${lock}' ${run}`,
   );
   return {
     ...wrapped,
     calls,
+    overlaps,
     remove: async () => {
       await wrapped.remove();
       await rm(dir, { recursive: true });
