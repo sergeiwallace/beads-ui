@@ -44,9 +44,9 @@ test("should keep the current palette by default and remember a chosen preview a
   await page.setViewportSize({ width: 320, height: 820 });
   await expect(appearance).toHaveCount(0);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Appearance", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Appearance", exact: true }).press("Enter");
   await expect(paletteChoice(page, "Linen")).toHaveAttribute("aria-checked", "true");
-  await paletteChoice(page, "Current").click();
+  await paletteChoice(page, "Current").press("Enter");
   await expect(root).not.toHaveAttribute("data-palette");
   await page.reload();
   await expect(root).not.toHaveAttribute("data-palette");
