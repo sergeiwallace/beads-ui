@@ -8,6 +8,12 @@ documentation.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/recording/`: two short recordings on a demo store, one of the band and the pane in
+  Claude Code and one of the web app, and `scripts/record-demo.mjs`, which makes both again in a
+  temporary directory. The project README and the plugin README link to them.
+
 ### Fixed
 
 - The web server no longer keeps about 1 GiB of memory after a start that rebuilds the client.

@@ -23,7 +23,10 @@ web app runs from a checkout; its npm workspace is private and versioned `0.0.0`
 web-app release.
 
 [Three worked uses](docs/worked-uses.md) walk through real tasks, two in the mod and one in the
-web app.
+web app. Two short recordings show it at work on a demo store:
+[the band and the pane](docs/recording/beads-ui-terminal.webm) and
+[the web app](docs/recording/beads-ui-web.webm). [docs/recording](docs/recording/README.md) says
+what each one shows and how to make them again.
 
 ### Claude Code mod
 
