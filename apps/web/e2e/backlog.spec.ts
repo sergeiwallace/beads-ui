@@ -1,6 +1,22 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, written } from "./fixtures.ts";
+import type { Page } from "@playwright/test";
+import { TEST_BD_CALL_TIMEOUT_SECONDS } from "../test/auth-env.ts";
+import { expect, test, unbudgeted, written } from "./fixtures.ts";
+
+const BOARD_READ_BD_CALLS = 3;
+const BOARD_READ_MS = BOARD_READ_BD_CALLS * TEST_BD_CALL_TIMEOUT_SECONDS * 1000;
+
+async function openBacklog(page: Page, url: string) {
+  const read = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname.endsWith("/api/board"),
+    { timeout: BOARD_READ_MS },
+  );
+  await page.goto(`${url}backlog`);
+  expect((await unbudgeted(() => read)).status()).toBe(200);
+}
 
 test.describe("the Backlog", () => {
   test("should list open issues by priority, then rank, then age", async ({ app, page }) => {
@@ -24,7 +40,7 @@ test.describe("the Backlog", () => {
     const rankedP2 = await app.store.create("Ranked P2", { rank: "a0" });
     await app.store.create("Working", { status: "in_progress" });
 
-    await page.goto(`${app.url}backlog`);
+    await openBacklog(page, app.url);
 
     const rows = page.locator("tr[data-row-id]");
     await expect(rows).toHaveCount(4);
@@ -38,7 +54,7 @@ test.describe("the Backlog", () => {
     page,
   }) => {
     const id = await app.store.create("Edit in place", { priority: 3 });
-    await page.goto(`${app.url}backlog`);
+    await openBacklog(page, app.url);
 
     const priorityWrite = written(page, id, "priority");
     await page.getByLabel(`Priority of ${id}`).selectOption("0");
@@ -57,7 +73,7 @@ test.describe("the Backlog", () => {
     page,
   }) => {
     const id = await app.store.create("Raced row", { priority: 3 });
-    await page.goto(`${app.url}backlog`);
+    await openBacklog(page, app.url);
     await expect(page.locator(`tr[data-row-id="${id}"]`)).toBeVisible();
     await app.store.bd("update", id, "--status", "blocked");
 
