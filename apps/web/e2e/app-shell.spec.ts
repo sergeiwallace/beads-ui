@@ -518,6 +518,15 @@ test.describe("destination headings", () => {
   });
 });
 
+async function settled(overlay: Locator) {
+  await expect(overlay).toBeVisible();
+  await expect
+    .poll(() => overlay.evaluate((element) => getComputedStyle(element).opacity), {
+      message: "the overlay has finished fading in",
+    })
+    .toBe("1");
+}
+
 const SCREEN_READER_MATRIX: readonly (Size & { touch?: boolean })[] = [...WIDE, ...NARROW];
 
 test.describe("the shell for assistive technology", () => {
@@ -641,11 +650,11 @@ test.describe("the shell for assistive technology", () => {
         await scan("with the shell at rest");
         if (size.width < 1024) {
           await toggle(page).click();
-          await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+          await settled(page.getByRole("dialog", { name: "Navigation" }));
           await scan("with the drawer open");
         } else {
           await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
-          await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
+          await settled(page.getByRole("menu", { name: "Account" }));
           await scan("with the Account menu open", ["region"]);
         }
       } finally {
