@@ -103,7 +103,8 @@ Run the receiver token command on the server's host as its user:
 The first run, and the first run after a change to the client's sources, builds the client
 before it serves. Measured on a 16-core host at a load average near 50 (2026-11-09): with a
 current build the Board showed its cards 5.0 seconds after the command started; with a rebuild,
-9.8 seconds. The end-to-end suite holds the Board to 10 seconds (`apps/web/e2e/run.spec.ts`).
+9.8 seconds. The end-to-end suite holds the Board to 10 seconds times `BEADS_UI_E2E_TIME_SCALE`
+(`apps/web/e2e/run.spec.ts`; [Test it](#test-it)).
 
 The build runs as its own Node process, and the server waits for it to exit. The build takes
 close to 1 GiB while it runs, and that memory goes back to the host when it ends. When the server
@@ -664,6 +665,27 @@ A value outside 1 to 2 fails the run before any test starts.
 
 ```sh
 BEADS_UI_TEST_JOBS=2 npm test     # a faster run on a quiet host, at most 4 test processes
+```
+
+A second setting scales how long the Playwright specs wait: `BEADS_UI_E2E_TIME_SCALE`, a
+positive number, 1 when unset. Every deadline the run waits on is multiplied by it: Playwright's
+test timeout (90 seconds) and expect timeout (35 seconds), the time a started `beads-ui-web` has to
+print its URL (60 seconds) and to exit after SIGTERM (30 seconds), each spec's own
+`test.setTimeout` and `timeout` options, and the time-to-Board bound in `run.spec.ts`
+(`apps/web/e2e/budget.ts`). A value that is not a positive number fails the run before any test
+starts.
+
+Two kinds of wait are not scaled: a pause a spec makes on purpose, such as waiting out the app's
+10-second poll or an undo window, and a bound the app itself promises, such as the feed handing
+over to another tab within one poll interval.
+
+On a loaded host the full run takes most of an hour and a different spec misses its deadline each
+time; set the scale to 3 there. A spec that never becomes ready still fails, only later, and
+Playwright's `retries` stays at 0, so no failure passes on a second attempt.
+
+```sh
+BEADS_UI_E2E_TIME_SCALE=3 npm run test:e2e   # the full run on a loaded host
+BEADS_UI_E2E_TIME_SCALE=3 git push           # the same budget for the pre-push e2e hook
 ```
 
 `npm test` runs turbo over three tasks: every package's `test` (its Vitest suite), the mod's

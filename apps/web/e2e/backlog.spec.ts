@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { TEST_BD_CALL_TIMEOUT_SECONDS } from "../test/auth-env.ts";
+import { budget } from "./budget.ts";
 import { expect, test, unbudgeted, written } from "./fixtures.ts";
 
 const BOARD_READ_BD_CALLS = 3;
@@ -12,7 +13,7 @@ async function openBacklog(page: Page, url: string) {
     (response) =>
       response.request().method() === "GET" &&
       new URL(response.url()).pathname.endsWith("/api/board"),
-    { timeout: BOARD_READ_MS },
+    { timeout: budget(BOARD_READ_MS) },
   );
   await page.goto(`${url}backlog`);
   expect((await unbudgeted(() => read)).status()).toBe(200);

@@ -1,5 +1,6 @@
 import type { Route } from "@playwright/test";
 import type { RunningApp } from "@sergeiwallace/frontend-test-harness";
+import { budget } from "./budget.ts";
 import { expect, test, unbudgeted } from "./fixtures.ts";
 import type { BeadsCtx } from "./harness/adapter.ts";
 import { DETAIL_READS, screens, VIEW_READS } from "./harness/screens/index.ts";
@@ -37,7 +38,7 @@ for (const id of REQUIRED) {
     fth,
     page,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(budget(180_000));
     const screen = screens.get(id);
     const app = (await unbudgeted(() => fth.boot())) as RunningApp<BeadsCtx>;
     const seed = await unbudgeted(() => fth.seed("typical"));
@@ -91,14 +92,14 @@ test("should run the tier's probes at the screen a spec reaches without go(), an
           (capture) => capture.screen === "board" && capture.path !== undefined,
         ),
       {
-        timeout: 30_000,
+        timeout: budget(30_000),
       },
     )
     .toBe(true);
   await page.goto(new URL("api/health", app.url).toString());
   await expect
     .poll(() => fth.record.unmatched.some((url) => url.endsWith("/api/health")), {
-      timeout: 10_000,
+      timeout: budget(10_000),
     })
     .toBe(true);
 });

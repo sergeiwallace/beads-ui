@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { repoStore, type StoreHost, storeHost } from "../test/host-stores.ts";
+import { budget } from "./budget.ts";
 import { expect, type Served, serve, test } from "./fixtures.ts";
 
 interface Cell {
@@ -28,7 +29,7 @@ let host: StoreHost;
 let served: Served;
 
 test.beforeAll(async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(budget(180_000));
   host = await storeHost();
   const store = await repoStore(join(host.root, LONG_REPOSITORY), { prefix: "shell" });
   await store.create("A card on the board");
@@ -98,7 +99,7 @@ async function expectOneRow(page: Page) {
     .configure({ soft: true })
     .poll(() => measureBar(page), {
       message: "the bar is one row of controls tall with no control below its first row",
-      timeout: 5_000,
+      timeout: budget(5_000),
     })
     .toEqual({ tallerThanOneRow: false, below: [] });
 }

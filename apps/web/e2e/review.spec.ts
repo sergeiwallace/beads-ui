@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { createStore, type TestStore } from "../test/store.ts";
+import { budget } from "./budget.ts";
 import { expect, serve, test, unbudgeted, unbudgetedStore } from "./fixtures.ts";
 
 const FAKE_HELD = fileURLToPath(new URL("../test/fixtures/fake-held.mjs", import.meta.url));
@@ -146,7 +147,9 @@ reviewTest.describe("the Review view", () => {
       const back = page.getByRole("button", { name: /Back to the list/ });
       if (await back.isVisible()) await back.click();
       const row = page.getByRole("region", { name: "Answer", exact: true }).getByRole("listitem");
-      await expect(row.getByText(/Recommended: .*Name the option/)).toBeVisible({ timeout: 4_000 });
+      await expect(row.getByText(/Recommended: .*Name the option/)).toBeVisible({
+        timeout: budget(4_000),
+      });
       await row
         .getByRole("button", { name: /How an answer is recorded/ })
         .first()
@@ -171,7 +174,9 @@ reviewTest.describe("the Review view", () => {
   reviewTest(
     "should send general feedback when none of the options fit",
     async ({ review: { page } }) => {
-      await page.getByRole("button", { name: "Write general feedback" }).click({ timeout: 4_000 });
+      await page
+        .getByRole("button", { name: "Write general feedback" })
+        .click({ timeout: budget(4_000) });
       await expect(page.getByLabel("General feedback")).toBeFocused();
       await page.keyboard.type("Please propose a staged rollout as a third option.");
       const sent = page.waitForResponse(
@@ -196,7 +201,7 @@ reviewTest.describe("the Review view", () => {
       await expect(page.getByTestId("held-body")).toContainText("The options follow.");
       const answered = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/dispatch/answer",
-        { timeout: 20_000 },
+        { timeout: budget(20_000) },
       );
       await page.keyboard.press("Enter");
       await expect(page.getByText(/Answering D-3 \(a\)/)).toBeVisible();

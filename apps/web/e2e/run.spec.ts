@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore } from "../test/store.ts";
+import { budget } from "./budget.ts";
 import { expect, serve, test } from "./fixtures.ts";
 
 test("should serve the web app on a local port and show the Board within 10 seconds", async ({
@@ -20,7 +21,7 @@ test("should serve the web app on a local port and show the Board within 10 seco
     await expect(page.locator(`li.bu-card[data-card-id="${id}"]`)).toBeVisible();
     const elapsed = Date.now() - started;
     test.info().annotations.push({ type: "time to Board", description: `${elapsed} ms` });
-    expect(elapsed).toBeLessThan(10_000);
+    expect(elapsed).toBeLessThan(budget(10_000));
   } finally {
     await served.stop();
     await store.remove();
