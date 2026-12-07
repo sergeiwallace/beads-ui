@@ -77,7 +77,7 @@ describe("Board", () => {
   it("should move a card to the status picked from its Move to menu", async () => {
     const props = renderBoard([issue("t-1", "open")]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Move t-1 to" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move to, t-1" }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items).toEqual([
       "in_progress",
@@ -95,7 +95,7 @@ describe("Board", () => {
   it("should reorder a card one place down from its menu when rank is on", async () => {
     const props = renderBoard([issue("t-a", "open", "a0"), issue("t-b", "open", "a1")]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Move t-a to" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move to, t-a" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Down one place" }));
 
     expect(props.onReorder).toHaveBeenCalledWith("t-a", 1);
@@ -104,7 +104,7 @@ describe("Board", () => {
   it("should offer no reorder in the menu when rank is off", async () => {
     renderBoard([issue("t-1", "open")], { rank: false });
 
-    await userEvent.click(screen.getByRole("button", { name: "Move t-1 to" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move to, t-1" }));
 
     expect(await screen.findAllByRole("menuitem")).toHaveLength(4);
     expect(screen.queryByRole("menuitem", { name: "Up one place" })).toBeNull();

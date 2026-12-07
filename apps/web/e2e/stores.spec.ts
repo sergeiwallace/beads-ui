@@ -137,7 +137,7 @@ test("should keep two issues with one id apart and write each to its own store",
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/issues/dup-1/status",
   );
-  await card(page, "right:dup-1").getByRole("button", { name: "Move dup-1 to" }).click();
+  await card(page, "right:dup-1").getByRole("button", { name: "Move to, dup-1" }).click();
   await page.getByRole("menuitem", { name: "in_progress" }).click();
   const response = await write;
   expect(response.status()).toBe(200);

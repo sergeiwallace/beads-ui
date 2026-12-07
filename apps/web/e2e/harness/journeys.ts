@@ -45,7 +45,7 @@ export async function openTab(page: Page, screen: string): Promise<void> {
 async function openMoveMenu(page: Page) {
   const column = page.locator('.app-main section.bu-column[data-status="open"]');
   await column
-    .getByRole("button", { name: /^Move .+ to$/ })
+    .getByRole("button", { name: /^Move to, .+$/ })
     .first()
     .click();
   return page.getByRole("menu");

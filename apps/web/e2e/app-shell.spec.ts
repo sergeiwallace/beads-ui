@@ -636,7 +636,6 @@ test.describe("the shell for assistive technology", () => {
         await loaded(page);
         const scan = async (state: string, skip: string[] = []) => {
           const result = await new AxeBuilder({ page })
-            .exclude('[aria-label="Board columns"]')
             .disableRules(skip)
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
             .analyze();
