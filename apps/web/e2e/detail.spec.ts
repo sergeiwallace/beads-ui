@@ -74,7 +74,7 @@ test.describe("Issue detail", () => {
     const id = await app.store.create("Owner from detail");
     await page.goto(`${app.url}issues/${id}`);
 
-    const picker = page.getByRole("button", { name: /Owner of .*: none/ });
+    const picker = page.getByRole("button", { name: /^Unassigned\. Change owner of / });
     await (isMobile ? picker.tap() : picker.click());
     const item = page.getByRole("menuitem", { name: "session-a" });
     const write = page.waitForResponse(
@@ -85,7 +85,7 @@ test.describe("Issue detail", () => {
     await (isMobile ? item.tap() : item.click());
 
     expect((await write).status()).toBe(200);
-    await expect(page.getByRole("button", { name: /Owner of .*: session-a/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^session-a\. Change owner of / })).toBeVisible();
     const [shown] = JSON.parse(await app.store.bd("show", id, "--json")) as [{ assignee?: string }];
     expect(shown.assignee).toBe("session-a");
   });

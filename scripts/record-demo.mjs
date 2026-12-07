@@ -571,7 +571,7 @@ async function web(root, browser, store) {
     };
     await pause(2500);
     await open("Sprints", 2000);
-    await click(card(store.cache).getByRole("button", { name: `Move ${store.cache} to` }), 1200);
+    await click(card(store.cache).getByRole("button", { name: `Move to, ${store.cache}` }), 1200);
     await click(page.getByRole("menuitem", { name: "Sprint s1" }), 0);
     await card(store.cache).waitFor({ state: "detached", timeout: 60_000 });
     await pause(2000);

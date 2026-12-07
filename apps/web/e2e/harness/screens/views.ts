@@ -64,7 +64,7 @@ export const VIEW_SCREENS: readonly Screen<unknown>[] = [
         },
         async "menu:move-to"(page) {
           await page
-            .getByRole("button", { name: /^Move .+ to$/ })
+            .getByRole("button", { name: /^Move to, .+$/ })
             .first()
             .click();
           await page.getByRole("menu").waitFor();
@@ -81,7 +81,7 @@ export const VIEW_SCREENS: readonly Screen<unknown>[] = [
       states: {
         async "menu:owner-picker"(page) {
           await page
-            .getByRole("button", { name: /^Owner of / })
+            .getByRole("button", { name: /\. Change owner of / })
             .first()
             .click();
           await page.getByRole("menu").waitFor();
