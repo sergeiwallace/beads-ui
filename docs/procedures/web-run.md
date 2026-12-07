@@ -103,7 +103,8 @@ Run the receiver token command on the server's host as its user:
 The first run, and the first run after a change to the client's sources, builds the client
 before it serves. Measured on a 16-core host at a load average near 50 (2026-11-09): with a
 current build the Board showed its cards 5.0 seconds after the command started; with a rebuild,
-9.8 seconds. The end-to-end suite holds the Board to 10 seconds (`apps/web/e2e/run.spec.ts`).
+9.8 seconds. The end-to-end suite holds the Board to 10 seconds times `BEADS_UI_E2E_TIME_SCALE`
+(`apps/web/e2e/run.spec.ts`; [Test it](#test-it)).
 
 The build runs as its own Node process, and the server waits for it to exit. The build takes
 close to 1 GiB while it runs, and that memory goes back to the host when it ends. When the server
@@ -241,8 +242,9 @@ fallback while its stream is down.
 
 ## Use it
 
-- The sidebar on the left holds the store picker and the views, in two groups: Project views
-  (Board, Backlog, Sprints, Roadmap, Analytics) and Work coordination (Review, Queue, Sessions).
+- The sidebar on the left holds Projects, the store picker and the views, in two groups: Project
+  views (Board, Backlog, Sprints, Roadmap, Analytics) and Work coordination (Review, Queue,
+  Sessions).
   Its toggle at the left of the top bar, or Ctrl+B (Cmd+B on a Mac) outside a text field,
   collapses it to a rail of icons, each named in a tooltip, and expands it again; the browser
   remembers the choice for the app's path. Under 1024 px wide or on a touch screen, the sidebar is
@@ -256,6 +258,13 @@ fallback while its stream is down.
 - The Account menu says how access works (no sign-in; your tailnet decides who reaches the
   server) and holds Appearance and Help. Help opens Search, turns the single-key shortcuts on or
   off and links to this guide.
+- Projects lists what this deployment can show: an All stores entry and each open store with
+  links to its views, each link carrying the store in its URL; the Review entry and each held
+  item with its store, host and session; and each session, with work queue liveness or as a Beads
+  assignee with liveness unavailable. A held item the detail page cannot open links to Review.
+  Each source (Beads stores, held review, work queue sessions) shows whether it is ready, empty,
+  partial, unavailable, stale with the time of its last good read, or not configured, and Read
+  again reads them all again. The filter narrows stores, held items and sessions.
 - With no store chosen, the Board and the Backlog show every open store's issues, and each card
   and row names its repository. The store picker in the sidebar narrows the view to one store,
   and the choice is in the URL (`?store=my-repo`), so a narrowed view can be shared or reloaded.
@@ -568,6 +577,7 @@ store holding the id, or says no open store holds it.
 | `GET /api/owners?store=` | The owner picker's sessions, with their `source` and the `rule` that narrowed them; `queueError` names a failed registry read |
 | `GET /api/queue-view[?blocked=1]` | The Queue view's rows across every open store, each with its blockers, and the `order` they are in |
 | `GET /api/held/item?path=` | A held item `review` lists in an open store: its `body`, its `options` and the read errors of each |
+| `GET /api/projects` | The Projects page: `stores` (each open store's `selector`, `name`, read `status` and `views` with route targets), `aggregate`, `sources` (each with `status`, `configured`, `lastSuccess` and `message`) and `resources` (the Review entry, held items, queue sessions or Beads assignees, each with a route `target`) |
 
 ## Docker Compose
 
@@ -655,6 +665,27 @@ A value outside 1 to 2 fails the run before any test starts.
 
 ```sh
 BEADS_UI_TEST_JOBS=2 npm test     # a faster run on a quiet host, at most 4 test processes
+```
+
+A second setting scales how long the Playwright specs wait: `BEADS_UI_E2E_TIME_SCALE`, a
+positive number, 1 when unset. Every deadline the run waits on is multiplied by it: Playwright's
+test timeout (90 seconds) and expect timeout (35 seconds), the time a started `beads-ui-web` has to
+print its URL (60 seconds) and to exit after SIGTERM (30 seconds), each spec's own
+`test.setTimeout` and `timeout` options, and the time-to-Board bound in `run.spec.ts`
+(`apps/web/e2e/budget.ts`). A value that is not a positive number fails the run before any test
+starts.
+
+Two kinds of wait are not scaled: a pause a spec makes on purpose, such as waiting out the app's
+10-second poll or an undo window, and a bound the app itself promises, such as the feed handing
+over to another tab within one poll interval.
+
+On a loaded host the full run takes most of an hour and a different spec misses its deadline each
+time; set the scale to 3 there. A spec that never becomes ready still fails, only later, and
+Playwright's `retries` stays at 0, so no failure passes on a second attempt.
+
+```sh
+BEADS_UI_E2E_TIME_SCALE=3 npm run test:e2e   # the full run on a loaded host
+BEADS_UI_E2E_TIME_SCALE=3 git push           # the same budget for the pre-push e2e hook
 ```
 
 `npm test` runs turbo over three tasks: every package's `test` (its Vitest suite), the mod's

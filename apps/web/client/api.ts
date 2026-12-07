@@ -237,6 +237,7 @@ export const api = {
   queueView: (blocked: boolean) =>
     call<QueueViewPayload>(`queue-view${blocked ? "?blocked=1" : ""}`),
   heldItem: (path: string) => call<HeldItemPayload>(`held/item?path=${encodeURIComponent(path)}`),
+  projects: () => call<ProjectsPayload>("projects"),
 };
 
 /** A held read that did not succeed, named with its exit code. */
@@ -324,4 +325,67 @@ export interface HeldItemPayload {
   bodyError?: HeldDetailFailure;
   options?: ItemOptions;
   optionsError?: HeldDetailFailure;
+}
+
+export type ProjectStatus = "ready" | "empty" | "partial" | "unavailable" | "stale";
+
+export type ProjectViewKind =
+  | "board"
+  | "backlog"
+  | "sprints"
+  | "queue"
+  | "roadmap"
+  | "analytics"
+  | "sessions";
+
+export interface ProjectTarget {
+  view: ProjectViewKind | "review" | "held";
+  store?: string;
+  query?: string;
+  path?: string;
+}
+
+export interface ProjectView {
+  view: ProjectViewKind;
+  target: ProjectTarget;
+}
+
+export interface ProjectStore {
+  selector: string;
+  name: string;
+  status: ProjectStatus;
+  error?: ApiErrorBody;
+  views: ProjectView[];
+}
+
+export interface ProjectSource {
+  id: "stores" | "review" | "queue";
+  label: string;
+  status: ProjectStatus;
+  configured: boolean;
+  lastSuccess?: string;
+  message?: string;
+}
+
+export interface ProjectResource {
+  id: string;
+  type: "view" | "held" | "session" | "assignee";
+  title: string;
+  source: ProjectSource["id"];
+  repository?: string;
+  host?: string;
+  session?: string;
+  liveness?: "queue" | "unavailable";
+  state?: string;
+  target: ProjectTarget;
+}
+
+export interface ProjectsPayload {
+  asOf: string;
+  scope: { label: string };
+  aggregate: { name: string; views: ProjectView[] };
+  stores: ProjectStore[];
+  sources: ProjectSource[];
+  resources: ProjectResource[];
+  health: string[];
 }

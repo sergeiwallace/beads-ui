@@ -216,7 +216,7 @@ export interface HeldRow {
   joined?: { repo: string; issue: Issue };
 }
 
-type HeldRead =
+export type HeldRead =
   | { state: "unset"; message: string }
   | { state: "failed"; failure: ReadFailure }
   | { state: "ok"; rows: HeldRow[] };
@@ -326,7 +326,7 @@ function cachedCommand(
   };
 }
 
-async function readHeld(
+export async function readHeld(
   context: ApiContext,
   settings: DispatchSettings,
   open: readonly OpenStore[],

@@ -55,7 +55,9 @@ push.
 
 `BEADS_UI_TEST_JOBS` (default 1, at most 2) bounds how many test processes `npm test`,
 `npm run test:e2e` and the test hooks start; a commit that stages only `docs/**` or `*.md` paths
-skips the commit's test hooks. The setting and how its bounds multiply:
+skips the commit's test hooks. `BEADS_UI_E2E_TIME_SCALE` (default 1) multiplies every deadline
+the Playwright specs wait on; on a loaded host, push with `BEADS_UI_E2E_TIME_SCALE=3 git push` so
+the pre-push `e2e` hook waits three times as long. Both settings and how the job bounds multiply:
 [web-run.md, Test it](docs/procedures/web-run.md#test-it).
 
 The mod's gates need Claude Code (`claude`) on your `PATH`: `npm test` runs `claude plugin test`,

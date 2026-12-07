@@ -21,6 +21,7 @@ import type { HeadsFeed } from "./heads-feed.ts";
 import { heldItemRoute } from "./held-detail.ts";
 import { MCP_ROUTES } from "./mcp.ts";
 import { handoffRoute } from "./owner-handoff.ts";
+import { projectsRoute } from "./projects.ts";
 import { queueViewRoute } from "./queue-view.ts";
 import { RECEIVER_ROUTES } from "./receiver-api.ts";
 import type { OpenStore, StoreRegistry } from "./registry.ts";
@@ -694,6 +695,7 @@ const MCP_TASK_ROUTES: readonly Route[] = [
 export const ROUTES: readonly Route[] = [
   { method: "GET", path: "/api/board", handle: boardRoute },
   { method: "GET", path: "/api/health", handle: healthRoute },
+  { method: "GET", path: "/api/projects", handle: projectsRoute },
   { method: "GET", path: "/api/issues/:id", handle: issueRoute },
   { method: "POST", path: "/api/issues/:id/status", handle: statusRoute },
   { method: "POST", path: "/api/issues/:id/priority", handle: priorityRoute },

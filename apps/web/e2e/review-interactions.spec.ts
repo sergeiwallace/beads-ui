@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ReviewPayload } from "../client/api.ts";
+import { budget } from "./budget.ts";
 import { expect, test } from "./fixtures.ts";
 
 const now = "2026-11-09T10:00:00Z";
@@ -103,7 +104,7 @@ test("should announce the first load and paginate a live-sized queue", async ({ 
     await expect(
       page.getByRole("status").filter({ hasText: "Reading the review queue" }),
     ).toBeVisible({
-      timeout: 4_000,
+      timeout: budget(4_000),
     });
   } finally {
     release();

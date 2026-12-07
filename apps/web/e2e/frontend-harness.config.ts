@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineHarnessConfig } from "@sergeiwallace/frontend-test-harness/test";
 import { testJobs } from "../../../scripts/test-jobs.mjs";
+import { budget } from "./budget.ts";
 import { beadsUiAdapter } from "./harness/adapter.ts";
 import { beadsUiFaults } from "./harness/faults.ts";
 import { navLink, showViews, TABS } from "./harness/journeys.ts";
@@ -55,8 +56,8 @@ export default defineHarnessConfig({
   playwright: {
     testDir: ".",
     globalSetup: "./global-setup.ts",
-    timeout: 90_000,
-    expect: { timeout: ONE_BD_RETRY_MS },
+    timeout: budget(90_000),
+    expect: { timeout: budget(ONE_BD_RETRY_MS) },
     fullyParallel: true,
     workers: testJobs(),
     reporter: [["list"]],

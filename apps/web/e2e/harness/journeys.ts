@@ -7,6 +7,7 @@ import {
   rapidNavigation,
   UnsupportedShape,
 } from "@sergeiwallace/frontend-test-harness";
+import { budget } from "../budget.ts";
 import { lockedCalls } from "./faults.ts";
 import { screens } from "./screens/index.ts";
 
@@ -51,7 +52,8 @@ async function openMoveMenu(page: Page) {
 }
 
 /** Moves the first open card to in_progress through its Move menu; resolves on the write's reply. */
-async function moveFirstCard(page: Page, timeout = 30_000) {
+async function moveFirstCard(page: Page, ms = 30_000) {
+  const timeout = budget(ms);
   const menu = await openMoveMenu(page);
   const reply = page
     .waitForResponse(
@@ -66,7 +68,8 @@ async function moveFirstCard(page: Page, timeout = 30_000) {
 }
 
 /** The user-visible notice of a failure: an alert, a toast or the stale banner, or none. */
-async function notice(page: Page, timeout = 10_000): Promise<string | undefined> {
+async function notice(page: Page, ms = 10_000): Promise<string | undefined> {
+  const timeout = budget(ms);
   const shown = page.locator("[role=alert], .app-stale, .bu-toast").first();
   return shown
     .waitFor({ timeout })
@@ -180,7 +183,7 @@ export const journeys: readonly Journey[] = [
         await end();
         await page
           .locator(".app-stale")
-          .waitFor({ state: "hidden", timeout: 60_000 })
+          .waitFor({ state: "hidden", timeout: budget(60_000) })
           .catch(() => undefined);
       });
       observe({
@@ -373,7 +376,7 @@ export const journeys: readonly Journey[] = [
         .locator(
           `.app-main section.bu-column[data-status="in_progress"] li.bu-card[data-card-id="${moved}"]`,
         )
-        .waitFor({ timeout: 30_000 })
+        .waitFor({ timeout: budget(30_000) })
         .then(
           () => true,
           () => false,

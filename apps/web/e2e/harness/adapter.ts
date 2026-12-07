@@ -23,6 +23,7 @@ import { hostConfig } from "../../test/auth-env.ts";
 import { exec, storeEnv } from "../../test/exec.ts";
 import { CREATED_STORES } from "../../test/run-stores.ts";
 import { createStore } from "../../test/store.ts";
+import { budget } from "../budget.ts";
 import { DECLARED_STATES, INTERACTIONS, inventory } from "./journey-inventory.ts";
 import { journeys } from "./journeys.ts";
 import { screens } from "./screens/index.ts";
@@ -129,27 +130,29 @@ export async function serve(
         resolve();
         return;
       }
+      const grace = budget(STOP_GRACE_MS);
       const kill = setTimeout(() => {
         process.stderr.write(
-          `beads-ui-web (${dir}) did not exit within ${STOP_GRACE_MS} ms of SIGTERM; killing it. Its output ends:\n${output.slice(-4096)}\n`,
+          `beads-ui-web (${dir}) did not exit within ${grace} ms of SIGTERM; killing it. Its output ends:\n${output.slice(-4096)}\n`,
         );
         try {
           if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
         } catch {
           child.kill("SIGKILL");
         }
-      }, STOP_GRACE_MS);
+      }, grace);
       child.once("exit", () => {
         clearTimeout(kill);
         resolve();
       });
       child.kill("SIGTERM");
     });
+  const deadline = budget(START_DEADLINE_MS);
   const url = await new Promise<string>((resolve, reject) => {
     const late = setTimeout(() => {
-      reject(new Error(`beads-ui-web printed no URL within ${START_DEADLINE_MS} ms: ${output}`));
+      reject(new Error(`beads-ui-web printed no URL within ${deadline} ms: ${output}`));
       void stop();
-    }, START_DEADLINE_MS);
+    }, deadline);
     const onData = (chunk: Buffer) => {
       const text = chunk.toString();
       logged += text.length;
@@ -455,7 +458,7 @@ export const beadsUiAdapter: AppAdapter<BeadsCtx> = {
         const scratch = await mkdtemp(join(tmpdir(), "beads-ui-web-store-"));
         try {
           const run = (...args: string[]) =>
-            exec("bd", args, { cwd: scratch, encoding: "utf8", timeout: 300_000 });
+            exec("bd", args, { cwd: scratch, encoding: "utf8", timeout: budget(300_000) });
           await run("init", "--non-interactive", "--skip-hooks", "-p", "fth");
           if (rows.length > 0) {
             await writeFile(
