@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { createStore } from "../test/store.ts";
+import { budget } from "./budget.ts";
 import { card, expect, serve, test } from "./fixtures.ts";
 
 const POLL_INTERVAL_MS = 10_000;
@@ -22,7 +23,7 @@ const seen = async (page: Page) =>
 test.describe("live updates across tabs", () => {
   test.beforeEach(({ isMobile }) => {
     test.skip(isMobile, "tabs are a desktop browser's; the feed is the same at 390 px");
-    test.setTimeout(150_000);
+    test.setTimeout(budget(150_000));
   });
 
   test("should hold one event stream for two tabs and deliver each change to both", async ({
@@ -42,7 +43,7 @@ test.describe("live updates across tabs", () => {
     await firstPoll(page);
     const before = [await seen(page), await seen(second)];
     const id = await app.store.create("Made by another actor");
-    const heard = { timeout: POLL_INTERVAL_MS + POLL_TAKES_MS };
+    const heard = { timeout: POLL_INTERVAL_MS + budget(POLL_TAKES_MS) };
     await expect.poll(() => seen(page), heard).toBeGreaterThan(before[0] ?? 0);
     await expect.poll(() => seen(second), heard).toBeGreaterThan(before[1] ?? 0);
     for (const tab of [page, second]) await expect(card(tab, id)).toBeVisible();
@@ -74,7 +75,7 @@ test.describe("live updates across tabs", () => {
     const before = await seen(second);
     const id = await app.store.create("Made after the takeover");
     await expect
-      .poll(() => seen(second), { timeout: POLL_INTERVAL_MS + POLL_TAKES_MS })
+      .poll(() => seen(second), { timeout: POLL_INTERVAL_MS + budget(POLL_TAKES_MS) })
       .toBeGreaterThan(before);
     await expect(card(second, id)).toBeVisible();
     await second.close();

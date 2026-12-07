@@ -2,6 +2,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
 import { repoStore, type StoreHost, storeHost } from "../test/host-stores.ts";
+import { budget } from "./budget.ts";
 import { expect, type Served, serve, test } from "./fixtures.ts";
 
 interface Size {
@@ -35,7 +36,7 @@ let issueId: string;
 let otherOnlyId: string;
 
 test.beforeAll(async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(budget(240_000));
   host = await storeHost();
   const store = await repoStore(join(host.root, REPOSITORY), { prefix: "shell" });
   const other = await repoStore(join(host.root, OTHER_REPOSITORY), { prefix: "other" });
@@ -392,7 +393,7 @@ test.describe("the navigation drawer", () => {
           await page.keyboard.press("Tab");
           await expect
             .poll(() => focusInside(drawer), {
-              timeout: 2_000,
+              timeout: budget(2_000),
               message: `Tab ${step + 1} stays in the drawer`,
             })
             .toBe(true);
@@ -401,7 +402,7 @@ test.describe("the navigation drawer", () => {
           await page.keyboard.press("Shift+Tab");
           await expect
             .poll(() => focusInside(drawer), {
-              timeout: 2_000,
+              timeout: budget(2_000),
               message: `Shift+Tab ${step + 1} stays in the drawer`,
             })
             .toBe(true);
@@ -533,7 +534,7 @@ test.describe("the shell for assistive technology", () => {
   test.skip(({ isMobile }) => isMobile, "each test sets its own device");
 
   test("names every shell landmark and control for assistive technology", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(budget(240_000));
     for (const size of SCREEN_READER_MATRIX) {
       const at = `at ${size.width}`;
       const target = await context(browser, size);
@@ -685,7 +686,7 @@ test.describe("navigation and search", () => {
   test("keeps existing links, filters and shortcuts under both mount paths", async ({
     browser,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(budget(180_000));
     for (const mount of MOUNTS) {
       const target = await context(browser, WIDE[1] as Size);
       try {
@@ -826,7 +827,7 @@ test.describe("navigation and search", () => {
   });
 
   test("exposes account and overflow actions as menuitems", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(budget(240_000));
     for (const size of MATRIX) {
       const target = await context(browser, size);
       try {

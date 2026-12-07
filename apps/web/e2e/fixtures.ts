@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 import { currentTest } from "@sergeiwallace/frontend-test-harness";
 import { expect, test as harness } from "@sergeiwallace/frontend-test-harness/test";
 import { createStore, type TestStore } from "../test/store.ts";
+import { budget } from "./budget.ts";
 import { BIN, type Served, type ServeOptions, serve, servedApp } from "./harness/adapter.ts";
 
 export { BIN, type Served, type ServeOptions, serve };
@@ -142,7 +143,7 @@ async function children(group: number): Promise<number> {
 async function quiet(served: Served): Promise<boolean> {
   const group = served.child.pid;
   if (group === undefined) return false;
-  const deadline = Date.now() + QUIET_WITHIN_MS;
+  const deadline = Date.now() + budget(QUIET_WITHIN_MS);
   let since: number | undefined;
   while (Date.now() < deadline) {
     if ((await children(group)) > 0) since = undefined;
@@ -240,7 +241,7 @@ export const test = harness.extend<
       await use(server);
       await server.close();
     },
-    { scope: "worker", timeout: 120_000 },
+    { scope: "worker", timeout: budget(120_000) },
   ],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from this pattern.
   configHome: async ({}, use) => {

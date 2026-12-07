@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { RunningApp } from "@sergeiwallace/frontend-test-harness";
 import { exec } from "../test/exec.ts";
 import { createStore } from "../test/store.ts";
-import { expect, serve, test, unbudgeted } from "./fixtures.ts";
+import { budget, TIME_SCALE_VAR as SCALE, timeScale } from "./budget.ts";
+import { expect, type Served, serve, test, unbudgeted } from "./fixtures.ts";
 import { type BeadsCtx, beadsUiAdapter } from "./harness/adapter.ts";
 import { screens } from "./harness/screens/index.ts";
 
@@ -28,7 +29,7 @@ test("should boot beads-ui-web --port 0 with a private config, state and HOME an
 test("should stop a server that does not answer SIGTERM within seconds, and seed again after it", async ({
   fth,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(budget(180_000));
   const app = (await unbudgeted(() => fth.boot())) as RunningApp<BeadsCtx>;
   const first = app.ctx.served;
   if (first === undefined) throw new Error("no served server");
@@ -36,7 +37,7 @@ test("should stop a server that does not answer SIGTERM within seconds, and seed
   const started = Date.now();
   await unbudgeted(() => fth.seed("typical"));
   expect(first.child.signalCode).toBe("SIGKILL");
-  expect(Date.now() - started).toBeLessThan(60_000);
+  expect(Date.now() - started).toBeLessThan(budget(60_000));
   const second = app.ctx.served;
   expect(second?.child.pid).not.toBe(first.child.pid);
   expect(second?.child.exitCode).toBeNull();
@@ -119,4 +120,78 @@ test("should keep a seeded fake bearer token out of the server log it hands the 
   } finally {
     await app.stop();
   }
+});
+
+const START_MS = 60_000;
+const LATE_MS = 4_000;
+
+async function underScale<T>(scale: number, work: () => Promise<T>): Promise<T> {
+  const before = process.env[SCALE];
+  process.env[SCALE] = String(scale);
+  try {
+    return await work();
+  } finally {
+    if (before === undefined) delete process.env[SCALE];
+    else process.env[SCALE] = before;
+  }
+}
+
+const startsAfter = (ms: number) => ({
+  NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});`)}`,
+});
+
+const outcome = (starting: Promise<Served>) =>
+  starting.then(
+    async (served) => {
+      await served.stop();
+      return "started";
+    },
+    (error: unknown) => String(error),
+  );
+
+test.describe("the start deadline under the e2e time scale", () => {
+  const runScale = timeScale();
+  const unraised = LATE_MS / 2 / START_MS;
+
+  test("should refuse a server that prints its URL after the start deadline, and wait for it once the scale is raised", async ({
+    configHome,
+  }) => {
+    const store = await unbudgeted(() => createStore("e2e"));
+    try {
+      const early = await outcome(
+        underScale(unraised, () =>
+          serve(store.dir, configHome, { env: startsAfter(LATE_MS) }, false),
+        ),
+      );
+      expect(early).toContain(`printed no URL within ${LATE_MS / 2} ms`);
+      const raised = runScale + LATE_MS / START_MS;
+      const served = await underScale(raised, () =>
+        serve(store.dir, configHome, { env: startsAfter(LATE_MS) }, false),
+      );
+      try {
+        expect(served.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+        expect(served.startedInMs).toBeGreaterThanOrEqual(LATE_MS);
+      } finally {
+        await served.stop();
+      }
+    } finally {
+      await store.remove();
+    }
+  });
+
+  test("should still refuse a server that never prints its URL under a raised scale", async ({
+    configHome,
+  }) => {
+    const store = await unbudgeted(() => createStore("e2e"));
+    try {
+      const never = await outcome(
+        underScale(unraised * 4, () =>
+          serve(store.dir, configHome, { env: startsAfter(600_000) }, false),
+        ),
+      );
+      expect(never).toContain(`printed no URL within ${LATE_MS * 2} ms`);
+    } finally {
+      await store.remove();
+    }
+  });
 });
