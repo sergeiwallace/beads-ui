@@ -7,6 +7,7 @@ import {
   shQuote,
   storeHost,
 } from "../test/host-stores.ts";
+import { budget } from "./budget.ts";
 import { card, expect, type Served, serve, test } from "./fixtures.ts";
 
 let host: StoreHost;
@@ -14,7 +15,7 @@ let served: Served | undefined;
 
 test.beforeEach(async ({ isMobile }) => {
   test.skip(isMobile, "the store registry is exercised once, at 1280 px");
-  test.setTimeout(180_000);
+  test.setTimeout(budget(180_000));
   host = await storeHost();
 });
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { type RepoStore, repoStore, type StoreHost, storeHost } from "../test/host-stores.ts";
+import { budget } from "./budget.ts";
 import { expect, type Served, serve, test } from "./fixtures.ts";
 
 const FAKE_HELD = fileURLToPath(new URL("../test/fixtures/fake-held.mjs", import.meta.url));
@@ -34,7 +35,7 @@ function heldItem(name: string, store: string) {
 }
 
 test.beforeAll(async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(budget(240_000));
   host = await storeHost();
   const [first, beta, gamma] = await Promise.all([
     repoStore(join(host.root, "alpha"), { prefix: "dup" }),
@@ -120,7 +121,7 @@ const storeRegion = (page: Page, name: string) =>
   inventory(page).getByRole("region", { name, exact: true });
 const projectsRead = (page: Page) =>
   page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/api/projects"), {
-    timeout: 60_000,
+    timeout: budget(60_000),
   });
 
 async function expectFits(page: Page, width: number, how: string) {
@@ -244,7 +245,7 @@ test.describe("the Projects inventory", () => {
   });
 
   test("keeps projects reachable under both mounts and at 320", async ({ browser }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(budget(180_000));
     for (const mount of MOUNTS) {
       const touch = await context(browser, { width: 320, height: 800, touch: true });
       try {
