@@ -241,8 +241,9 @@ fallback while its stream is down.
 
 ## Use it
 
-- The sidebar on the left holds the store picker and the views, in two groups: Project views
-  (Board, Backlog, Sprints, Roadmap, Analytics) and Work coordination (Review, Queue, Sessions).
+- The sidebar on the left holds Projects, the store picker and the views, in two groups: Project
+  views (Board, Backlog, Sprints, Roadmap, Analytics) and Work coordination (Review, Queue,
+  Sessions).
   Its toggle at the left of the top bar, or Ctrl+B (Cmd+B on a Mac) outside a text field,
   collapses it to a rail of icons, each named in a tooltip, and expands it again; the browser
   remembers the choice for the app's path. Under 1024 px wide or on a touch screen, the sidebar is
@@ -256,6 +257,13 @@ fallback while its stream is down.
 - The Account menu says how access works (no sign-in; your tailnet decides who reaches the
   server) and holds Appearance and Help. Help opens Search, turns the single-key shortcuts on or
   off and links to this guide.
+- Projects lists what this deployment can show: an All stores entry and each open store with
+  links to its views, each link carrying the store in its URL; the Review entry and each held
+  item with its store, host and session; and each session, with work queue liveness or as a Beads
+  assignee with liveness unavailable. A held item the detail page cannot open links to Review.
+  Each source (Beads stores, held review, work queue sessions) shows whether it is ready, empty,
+  partial, unavailable, stale with the time of its last good read, or not configured, and Read
+  again reads them all again. The filter narrows stores, held items and sessions.
 - With no store chosen, the Board and the Backlog show every open store's issues, and each card
   and row names its repository. The store picker in the sidebar narrows the view to one store,
   and the choice is in the URL (`?store=my-repo`), so a narrowed view can be shared or reloaded.
@@ -568,6 +576,7 @@ store holding the id, or says no open store holds it.
 | `GET /api/owners?store=` | The owner picker's sessions, with their `source` and the `rule` that narrowed them; `queueError` names a failed registry read |
 | `GET /api/queue-view[?blocked=1]` | The Queue view's rows across every open store, each with its blockers, and the `order` they are in |
 | `GET /api/held/item?path=` | A held item `review` lists in an open store: its `body`, its `options` and the read errors of each |
+| `GET /api/projects` | The Projects page: `stores` (each open store's `selector`, `name`, read `status` and `views` with route targets), `aggregate`, `sources` (each with `status`, `configured`, `lastSuccess` and `message`) and `resources` (the Review entry, held items, queue sessions or Beads assignees, each with a route `target`) |
 
 ## Docker Compose
 

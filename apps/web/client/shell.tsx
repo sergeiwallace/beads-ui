@@ -5,6 +5,7 @@ import {
   CircleUser,
   Ellipsis,
   Inbox,
+  LayoutGrid,
   ListOrdered,
   ListTodo,
   type LucideIcon,
@@ -58,6 +59,7 @@ export interface ViewLink {
 }
 
 const ICONS: Readonly<Record<string, LucideIcon>> = {
+  projects: LayoutGrid,
   board: SquareKanban,
   backlog: ListTodo,
   roadmap: ChartGantt,
@@ -141,41 +143,44 @@ function StorePicker({ store }: { store: StoreChoice }) {
   );
 }
 
-function ViewLinks({ group }: { group: ViewGroup }) {
+function ViewLinkItem({ entry }: { entry: ViewLink }) {
   const { onNavigate } = useSidebar();
+  const Icon = ICONS[entry.view] ?? SquareKanban;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={entry.current}
+        tooltip={entry.label}
+        render={
+          <a
+            href={entry.href}
+            aria-current={entry.current ? "page" : undefined}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+              event.preventDefault();
+              onNavigate();
+              entry.go();
+            }}
+          />
+        }
+      >
+        <Icon aria-hidden="true" />
+        <span>{entry.label}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+function ViewLinks({ group }: { group: ViewGroup }) {
   const labelId = useId();
   return (
     <SidebarGroup role="group" aria-labelledby={labelId}>
       <SidebarGroupLabel id={labelId}>{group.label}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {group.views.map((entry) => {
-            const Icon = ICONS[entry.view] ?? SquareKanban;
-            return (
-              <SidebarMenuItem key={entry.view}>
-                <SidebarMenuButton
-                  isActive={entry.current}
-                  tooltip={entry.label}
-                  render={
-                    <a
-                      href={entry.href}
-                      aria-current={entry.current ? "page" : undefined}
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
-                          return;
-                        event.preventDefault();
-                        onNavigate();
-                        entry.go();
-                      }}
-                    />
-                  }
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{entry.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            );
-          })}
+          {group.views.map((entry) => (
+            <ViewLinkItem key={entry.view} entry={entry} />
+          ))}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -183,9 +188,11 @@ function ViewLinks({ group }: { group: ViewGroup }) {
 }
 
 export function AppSidebar({
+  projects,
   groups,
   store,
 }: {
+  projects: ViewLink;
   groups: readonly ViewGroup[];
   store: StoreChoice;
 }) {
@@ -202,6 +209,11 @@ export function AppSidebar({
           </div>
         </SidebarHeader>
         <SidebarContent>
+          <SidebarGroup className="pb-0">
+            <SidebarMenu>
+              <ViewLinkItem entry={projects} />
+            </SidebarMenu>
+          </SidebarGroup>
           <StorePicker store={store} />
           {groups.map((group) => (
             <ViewLinks key={group.label} group={group} />
