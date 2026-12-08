@@ -117,6 +117,7 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: false
+        files: '^(?!(apps/web|packages/[^/]+)/test/.+\.test\.tsx?$)(apps/web/|packages/|plugins/beads-ui/core/|package\.json$|package-lock\.json$|tsconfig\.base\.json$|turbo\.json$|scripts/test-jobs\.mjs$|\.pre-commit-config\.yaml$)'
         exclude: '^(\.claude/|\.copier-answers\.yml$|\.github/actionlint\.yaml$|setup\.sh$|docs/prompts/|docs/adr/template/|docs/procedures/comment-ratchet\.md$|scripts/(comment_ratchet|check_ruff_version_sync)\.py$)'
       - id: post-merge-deps
         name: reinstall with npm ci when a merge changed package-lock.json
