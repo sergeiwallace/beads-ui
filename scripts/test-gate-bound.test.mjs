@@ -767,6 +767,45 @@ describe("broken", () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /no \*\.test\.ts or \*\.test\.tsx under/);
   });
+
+  describe("under the shared time scale", () => {
+    const KIT = readFileSync(join(ROOT, "plugins", "beads-ui", "hooks", "tests", "kit.ts"), "utf8");
+    const OVER_ITS_TIMEOUT = `import { describe, expect } from "claude-code/testing";
+import { test } from "./tests/kit.js";
+describe("slow", () => {
+  test("should pass after 1500 ms", { timeoutMs: 1000 }, async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(1).toBe(1);
+  });
+});
+`;
+    const scaledLoop = (dir, scale) =>
+      spawnSync(process.execPath, [join(ROOT, "scripts", "plugin-test.mjs"), dir], {
+        cwd: ROOT,
+        env: { ...ENV, BEADS_UI_TIME_SCALE: scale },
+        encoding: "utf8",
+      });
+    const slow = () => mod({ "hooks/tests/kit.ts": KIT, "hooks/slow.test.ts": OVER_ITS_TIMEOUT });
+
+    test("should fail a kit test that outlasts its own timeout when the scale is 1", () => {
+      const result = scaledLoop(slow(), "1");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stdout, /^\(fail\) slow > should pass after 1500 ms/m);
+    });
+
+    test("should give the same kit test its timeout times the scale, and pass it, when the scale is 2", () => {
+      const result = scaledLoop(slow(), "2");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /^\(pass\) slow > should pass after 1500 ms/m);
+    });
+
+    test("should refuse a scale that is not a positive number before any test runs", () => {
+      const result = scaledLoop(slow(), "soon");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /BEADS_UI_TIME_SCALE=soon: expected a positive number/);
+      assert.doesNotMatch(result.stdout, /^run /m);
+    });
+  });
 });
 
 describe("Vitest's module cache", () => {

@@ -103,7 +103,7 @@ Run the receiver token command on the server's host as its user:
 The first run, and the first run after a change to the client's sources, builds the client
 before it serves. Measured on a 16-core host at a load average near 50 (2026-11-09): with a
 current build the Board showed its cards 5.0 seconds after the command started; with a rebuild,
-9.8 seconds. The end-to-end suite holds the Board to 10 seconds times `BEADS_UI_E2E_TIME_SCALE`
+9.8 seconds. The end-to-end suite holds the Board to 10 seconds times the test time scale
 (`apps/web/e2e/run.spec.ts`; [Test it](#test-it)).
 
 The build runs as its own Node process, and the server waits for it to exit. The build takes
@@ -667,25 +667,42 @@ A value outside 1 to 2 fails the run before any test starts.
 BEADS_UI_TEST_JOBS=2 npm test     # a faster run on a quiet host, at most 4 test processes
 ```
 
-A second setting scales how long the Playwright specs wait: `BEADS_UI_E2E_TIME_SCALE`, a
-positive number, 1 when unset. Every deadline the run waits on is multiplied by it: Playwright's
-test timeout (90 seconds) and expect timeout (35 seconds), the time a started `beads-ui-web` has to
-print its URL (60 seconds) and to exit after SIGTERM (30 seconds), each spec's own
-`test.setTimeout` and `timeout` options, and the time-to-Board bound in `run.spec.ts`
-(`apps/web/e2e/budget.ts`). A value that is not a positive number fails the run before any test
-starts.
+A second setting is the time scale every suite's deadlines are multiplied by, owned by
+`scripts/time-scale.mjs`. It is measured when a deadline is set: the host's one-minute load
+average over its core count, 1 on a host with no more runnable tasks than cores, 3 on a host
+running three times as many, and at most 10. An idle host so keeps every deadline as written, and
+a starved one gets proportionally more time. `BEADS_UI_TIME_SCALE`, a positive number, replaces
+the measurement: 1 runs with the deadlines as written, and a value that is not a positive number
+fails the run before any test starts.
+
+What it multiplies:
+
+- Playwright: the test timeout (90 seconds) and expect timeout (35 seconds), the time a started
+  `beads-ui-web` has to print its URL (60 seconds) and to exit after SIGTERM (30 seconds), each
+  spec's own `test.setTimeout` and `timeout` options, and the time-to-Board bound in `run.spec.ts`
+  (`apps/web/e2e/budget.ts` re-exports the scale).
+- Vitest: each package's `testTimeout` and `hookTimeout`, the `[web] bd_call_timeout_seconds`
+  the web server suites write into their config (30 seconds, `apps/web/test/auth-env.ts`), and a
+  suite's own waits such as the refresher suite's `until()` deadline (20 seconds).
+- The mod's `claude plugin test` loop: a mod test has no `process.env` and no Node API, so
+  `scripts/plugin-test.mjs` writes the scale it reads into the mod folder's gitignored
+  `time-scale.generated.ts` before each file runs, and the hooks kit
+  (`plugins/beads-ui/hooks/tests/kit.ts`) multiplies its 20-second default and each test's own
+  `timeoutMs` by it. Run the hooks tests through the loop (`npm run test:mod -w plugins/beads-ui`),
+  which writes that file first.
 
 Two kinds of wait are not scaled: a pause a spec makes on purpose, such as waiting out the app's
 10-second poll or an undo window, and a bound the app itself promises, such as the feed handing
-over to another tab within one poll interval.
+over to another tab within one poll interval. A test that asserts a timing property keeps its
+assertion; only the budget it is measured against grows.
 
-On a loaded host the full run takes most of an hour and a different spec misses its deadline each
-time; set the scale to 3 there. A spec that never becomes ready still fails, only later, and
-Playwright's `retries` stays at 0, so no failure passes on a second attempt.
+A spec that never becomes ready still fails, only later, and Playwright's `retries` stays at 0, so
+no failure passes on a second attempt.
 
 ```sh
-BEADS_UI_E2E_TIME_SCALE=3 npm run test:e2e   # the full run on a loaded host
-BEADS_UI_E2E_TIME_SCALE=3 git push           # the same budget for the pre-push e2e hook
+npm run test:e2e                          # deadlines scaled by the measured load
+BEADS_UI_TIME_SCALE=1 npm run test:e2e    # the deadlines as written
+BEADS_UI_TIME_SCALE=4 git push            # a fixed scale for every pre-push suite
 ```
 
 `npm test` runs turbo over three tasks: every package's `test` (its Vitest suite), the mod's
