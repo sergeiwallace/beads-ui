@@ -375,6 +375,20 @@ entry that opened the store (`name`, `owner/name` and a path all give `name`), u
 `[queue] repo` says otherwise. The queue answers on loopback with no authentication, so point
 `url` at a queue on this machine.
 
+## Hosted sessions
+
+Below the Sessions table, a Hosted sessions panel shows the AI sessions that run on a hosted
+provider and report their own status. The server runs `[hosted_status] command` with
+`snapshot --json` (default `["hosted-status"]`) and reads its `hosted-status-snapshot/1` output.
+Each row shows the session, its surface, whether it is reporting (`fresh`, `stale`, `missing`,
+`overdue`, `paused`, `unavailable` or `suspended`), the report's age, the last reported work,
+the current activity, the blocker classes and the next check. Every value is the session's own
+report, rendered as plain text. A task shows only when the snapshot says its controller verified
+the assignment, and it stays informational: the tracker's state is authoritative. When the
+command is missing, fails, times out or prints no snapshot, the panel says hosted status is
+unavailable and why, and the rest of the view works as before. The server only reads the
+snapshot; it never prompts or writes to a hosted session.
+
 ## Configuration
 
 The server reads `beads-ui.toml` on every request: the repository's own file first, else
@@ -414,12 +428,14 @@ receivers = ["team-*"] # the session names an owner change may pick; `*` matches
 
 [review]               # in your own file only
 command = ["held_cli.py"]   # the held store's tool, for a held item's detail
+
+[hosted_status]        # in your own file only
+command = ["hosted-status"] # run with `snapshot --json` for the Hosted sessions panel
 ```
 
-`[handoff]`, `[review]` and `[web] tailscale_serve` come from your own file alone, as `[queue]`
-does: a repository's file cannot widen who receives its tasks, name a command for the server to
-run, or turn off a doctor check. Without
-`[handoff] receivers`, every live session the queue's registry holds may be picked. Without
+`[handoff]`, `[review]`, `[hosted_status]` and `[web] tailscale_serve` come from your own file
+alone, as `[queue]` does: a repository's file cannot widen who receives its tasks, name a command
+for the server to run, or turn off a doctor check. Without `[handoff] receivers`, every live session the queue's registry holds may be picked. Without
 `[review] command`, a held item's detail says held items are not read.
 
 Every response carries a Content Security Policy: scripts only from the server's own origin, so
@@ -564,6 +580,7 @@ store holding the id, or says no open store holds it.
 | `GET /api/roadmap?store=` | The Roadmap's bars, dependency lines and undated epics and milestones |
 | `GET /api/analytics?weeks=&sprint=&store=` | The charts' data for `weeks` (1 to 52, default 12) and the named sprint, else the current one; `histories.failed` names each failed `bd history` read and `histories.skipped` counts the issues untouched since before the window; `cost` is the cost section |
 | `GET /api/sessions?store=` | The Sessions view, from the work queue or the store's assignees; `queueError` names a failed queue read |
+| `GET /api/hosted-status` | The Hosted sessions panel: `view` is `available` with `generatedAt` and `rows`, or `unavailable` with its `reason`; always 200 |
 | `GET /api/review` | The Review queue: `held` (the open, current held items the allowlist permits, each with its joined issue, or the failed read with its exit code, or why none are read), `options` (the options command's output for those items), and every open store's blocked and in-progress `tasks` |
 | `GET /api/review/body?path=` | A held item's Markdown body through the held tool's `show`; only for an item the Review queue holds |
 | `POST /api/dispatch/prompt` | `{ "repo", "task", "text" }` or `{ "item", "text" }`: a prompt to the task's owner or the item's holder; 201 with the dispatch |

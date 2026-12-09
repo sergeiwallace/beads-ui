@@ -16,6 +16,7 @@ import type {
   HandoffView,
   HeldReadFailure as HeldDetailFailure,
   HeldItemSummary,
+  HostedStatusView,
   PromptDraft,
   QueueOrderView,
   QueueRowView,
@@ -135,6 +136,11 @@ export interface SessionsPayload {
   queueError?: ApiErrorBody;
 }
 
+export interface HostedStatusPayload {
+  asOf: string;
+  view: HostedStatusView;
+}
+
 /** A status move's answer: written through bd, or requested through the work queue (202). */
 export interface MovePayload {
   id: string;
@@ -211,6 +217,7 @@ export const api = {
       })}`,
     ),
   sessions: (store?: string) => call<SessionsPayload>(`sessions${storeQuery(store)}`),
+  hostedStatus: () => call<HostedStatusPayload>("hosted-status"),
   sprint: (ref: IssueRef, to: string, from: string, shown: string) =>
     post<{ id: string; sprint: string }>(issuePath(ref, "/sprint"), { to, from, shown }),
   /**
