@@ -68,6 +68,13 @@ const {
 const { parseStoreInventory, STORE_INVENTORY_FILE } = await import("../core/src/views/band.ts");
 
 const COUNT_TIMEOUT_MS = 8_000;
+/**
+ * The head read gets longer than a count. While the head has not moved it is the only read a store
+ * needs, so on a slow server its answer keeps the counts and the board current; one cut short
+ * instead fails the board, makes every pane over the store read bd itself, and has every count
+ * read again.
+ */
+const HEAD_TIMEOUT_MS = 20_000;
 /** A board read lists every open issue: more time and room than a count. */
 const BOARD_TIMEOUT_MS = 30_000;
 const DONE_REFRESH_MS = 600_000;
@@ -361,7 +368,7 @@ function count(store, argv, deadline, timeout = COUNT_TIMEOUT_MS, maxBuffer = 4 
 
 async function readHead(store, deadline) {
   const at = Date.now();
-  const ran = await count(store, headArgv(), deadline);
+  const ran = await count(store, headArgv(), deadline, HEAD_TIMEOUT_MS);
   return { at, ran, commit: ran.ok ? parseHead(ran.stdout) : undefined };
 }
 
@@ -446,7 +453,13 @@ const parseJson = (text) => {
  */
 async function readBoard(store, known, dir, token, writable, inherited, deadline, shared) {
   const { at: checkedAt, ran: head, commit } = shared ?? (await readHead(store, deadline));
-  const failed = (error) => ({ path: store.path, ok: false, checkedAt, error });
+  const failed = (error, handed = {}) => ({
+    path: store.path,
+    ok: false,
+    checkedAt,
+    error,
+    ...handed,
+  });
   if (head.unread === true) return known ?? failed(UNREAD);
   if (!head.ok) return failed(`bd vc status failed (${head.error})`);
   if (commit === undefined) return failed("bd vc status named no commit");
@@ -484,6 +497,7 @@ async function readBoard(store, known, dir, token, writable, inherited, deadline
     const mib = (bytes / 1_048_576).toFixed(1);
     return failed(
       `its board snapshot would be ${mib} MiB, past the 4 MiB a session can read; the pane reads this store itself`,
+      { paneReads: true },
     );
   }
   if (!writable()) return undefined;
