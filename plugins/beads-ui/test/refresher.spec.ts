@@ -32,6 +32,7 @@ if (fs.existsSync("fail")) { process.stderr.write("Error: database is locked\\n"
 if (fs.existsSync("hang")) { setInterval(() => {}, 1000); return; }
 const issues = JSON.parse(fs.readFileSync("issues.json", "utf8"));
 if (args[0] === "vc") {
+  if (fs.existsSync("slow-head")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(fs.readFileSync("slow-head", "utf8")));
   if (fs.existsSync("no-head")) { process.stderr.write("Error: no dolt head\\n"); process.exit(1); }
   const commit = fs.existsSync("head") ? fs.readFileSync("head", "utf8").trim() : "head-1";
   process.stdout.write(JSON.stringify({ branch: "main", commit, schema_version: 1 }) + "\\n");
@@ -840,7 +841,27 @@ describe("the host refresher", { timeout: budget(30_000) }, () => {
       expect(entry.error).toMatch(
         /^its board snapshot would be 5\.\d MiB, past the 4 MiB a session can read; the pane reads this store itself$/,
       );
+      expect(entry.paneReads).toBe(true);
       expect(boardOf(h, "OPS")).toBeUndefined();
+    });
+
+    it("should confirm a store's board when its head read answers after the count timeout, as on a loaded server", {
+      timeout: 45_000,
+    }, async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3", { boards: [{ name: "OPS", path: join(h.root, "OPS") }] });
+      launch(h, "token-slowhd11", [...FAST.slice(0, 6), "--idle-ms", "60000"]);
+      await until(() => entryOf(h, "OPS"));
+
+      writeFileSync(join(h.root, "OPS", "slow-head"), "9000");
+      const slowFrom = Date.now();
+      const entry = await until(() => {
+        const found = entryOf(h, "OPS");
+        return found !== undefined && found.checkedAt >= slowFrom ? found : undefined;
+      }, 30_000);
+
+      expect(entry).toMatchObject({ ok: true, head: "head-1" });
+      expect(lists(h)).toHaveLength(2);
     });
 
     it("should read a store again within a few seconds of a session's wake marker, not at the next beat", async () => {
