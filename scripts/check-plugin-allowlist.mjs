@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
+import { writeModScale } from "./time-scale.mjs";
 
 const NOTE =
   /^(\.\/\S+) (hooks|calls|env reads|env writes|surface modules|gating hook with \.catch|gating hook without \.catch): (.*)$/;
@@ -380,6 +381,7 @@ function main() {
   const allowed = allowlist.modules ?? {};
   const allowedWarnings = messagesWithReasons(allowlist.warnings);
   const allowedNotes = messagesWithReasons(allowlist.notes);
+  writeModScale(pluginDir);
   const report = validate(pluginDir);
   const problems = [];
 

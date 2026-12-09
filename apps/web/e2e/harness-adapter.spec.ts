@@ -149,7 +149,7 @@ const outcome = (starting: Promise<Served>) =>
     (error: unknown) => String(error),
   );
 
-test.describe("the start deadline under the e2e time scale", () => {
+test.describe("the start deadline under the test time scale", () => {
   const runScale = timeScale();
   const unraised = LATE_MS / 2 / START_MS;
 
