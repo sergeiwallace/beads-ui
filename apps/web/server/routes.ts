@@ -19,6 +19,7 @@ import type { DispatchService } from "./dispatch-service.ts";
 import { listRankRoute, ownerRoute, ownersRoute, sprintRoute } from "./edits.ts";
 import type { HeadsFeed } from "./heads-feed.ts";
 import { heldItemRoute } from "./held-detail.ts";
+import { hostedStatusRoute } from "./hosted-status.ts";
 import { MCP_ROUTES } from "./mcp.ts";
 import { handoffRoute } from "./owner-handoff.ts";
 import { projectsRoute } from "./projects.ts";
@@ -703,6 +704,7 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", path: "/api/roadmap", handle: roadmapRoute },
   { method: "GET", path: "/api/analytics", handle: analyticsRoute },
   { method: "GET", path: "/api/sessions", handle: sessionsRoute },
+  { method: "GET", path: "/api/hosted-status", handle: hostedStatusRoute },
   { method: "POST", path: "/api/issues/:id/sprint", handle: sprintRoute },
   { method: "POST", path: "/api/issues/:id/owner", handle: ownerRoute },
   { method: "GET", path: "/api/handoff", handle: handoffRoute },
