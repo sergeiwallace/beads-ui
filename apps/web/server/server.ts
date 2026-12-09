@@ -115,7 +115,12 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     queueWaitMs: async () =>
       (await readWebConfig(options.repoRoot, options.configEnv)).bdQueueWaitSeconds * 1000,
     callTimeoutMs: async () =>
-      (await readWebConfig(options.repoRoot, options.configEnv)).bdCallTimeoutSeconds * 1000,
+      Math.max(
+        1,
+        Math.round(
+          (await readWebConfig(options.repoRoot, options.configEnv)).bdCallTimeoutSeconds * 1000,
+        ),
+      ),
   });
   const reading = await stores.read();
   if (reading.startedIn !== undefined) {
