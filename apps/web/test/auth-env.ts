@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { budget } from "../../../scripts/time-scale.mjs";
 import type { ConfigEnv } from "../server/config.ts";
 import type { RunningServer } from "../server/server.ts";
 import { storeEnv } from "./exec.ts";
@@ -26,12 +27,14 @@ export const AUTH_DEFAULTS: Readonly<Record<string, string | string[]>> = {
   trusted_keys: "state:trusted-dispatch-keys.json",
 };
 
+/** Each suite's `[web] bd_call_timeout_seconds` before the time scale, which hostConfig applies. */
 export const TEST_BD_CALL_TIMEOUT_SECONDS = 30;
 const BD_CALL_TIMEOUT_KEY = "bd_call_timeout_seconds";
 const WEB_TABLE = "[web]\n";
 
 function withCallTimeout(extra: string | undefined): string {
-  const line = `${BD_CALL_TIMEOUT_KEY} = ${TEST_BD_CALL_TIMEOUT_SECONDS}\n`;
+  const seconds = budget(TEST_BD_CALL_TIMEOUT_SECONDS * 1000) / 1000;
+  const line = `${BD_CALL_TIMEOUT_KEY} = ${seconds}\n`;
   if (extra === undefined) return `${WEB_TABLE}${line}`;
   if (extra.includes(BD_CALL_TIMEOUT_KEY)) return extra;
   if (extra.includes(WEB_TABLE)) return extra.replace(WEB_TABLE, `${WEB_TABLE}${line}`);

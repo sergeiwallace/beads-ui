@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { testJobs, testScope } from "../../scripts/test-jobs.mjs";
+import { budget } from "../../scripts/time-scale.mjs";
 
 const TEST_MS = 300_000;
 const STORE_SETUP_MS = 300_000;
@@ -30,7 +31,7 @@ export default defineConfig({
     include: ["test/**/*.test.ts"],
     exclude: testScope() ? [...configDefaults.exclude, ...serverSuites()] : configDefaults.exclude,
     globalSetup: ["test/global-setup.ts"],
-    testTimeout: TEST_MS,
-    hookTimeout: STORE_SETUP_MS,
+    testTimeout: budget(TEST_MS),
+    hookTimeout: budget(STORE_SETUP_MS),
   },
 });

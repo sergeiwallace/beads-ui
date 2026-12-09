@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { budget } from "../../../scripts/time-scale.mjs";
 
 const REFRESHER = resolve(import.meta.dirname, "../refresher/refresher.mjs");
 /** The build this plugin's manifest names, which the refresher records in its lease. */
@@ -177,7 +178,7 @@ const alive = (pid: number) => {
 };
 
 async function until<T>(read: () => T | undefined, ms = 20_000): Promise<T> {
-  const end = Date.now() + ms;
+  const end = Date.now() + budget(ms);
   for (;;) {
     const value = read();
     if (value !== undefined) return value;
@@ -217,7 +218,7 @@ const STORES: Record<string, Issue[]> = {
   BU: [{ status: "blocked", assignee: "ops-vm-3" }, { status: "open" }],
 };
 
-describe("the host refresher", { timeout: 30_000 }, () => {
+describe("the host refresher", { timeout: budget(30_000) }, () => {
   it("should start detached in its own process group and write every store's counts by owner with a heartbeat", async () => {
     const h = host(STORES);
     register(h, "ops-vm-3");
