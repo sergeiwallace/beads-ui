@@ -76,7 +76,8 @@ export async function repoStore(
       const args = ["create", title, "-p", String(created.priority ?? 2), "--json"];
       if (created.id !== undefined) args.push("--id", created.id);
       const { id } = JSON.parse(await bd(...args)) as { id: string };
-      if (created.status !== undefined) await bd("update", id, "--status", created.status);
+      if (created.status === "closed") await bd("close", id, "--reason", "done: fixture");
+      else if (created.status !== undefined) await bd("update", id, "--status", created.status);
       if (created.rank !== undefined) {
         await bd("update", id, `--metadata=${JSON.stringify({ rank: created.rank })}`);
       }

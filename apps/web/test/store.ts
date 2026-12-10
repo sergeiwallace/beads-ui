@@ -101,7 +101,9 @@ export async function createStore(prefix = "web"): Promise<TestStore> {
       const created = JSON.parse(
         await bd("create", title, "-p", String(options.priority ?? 2), "--json"),
       ) as { id: string };
-      if (options.status !== undefined) await bd("update", created.id, "--status", options.status);
+      if (options.status === "closed") await bd("close", created.id, "--reason", "done: fixture");
+      else if (options.status !== undefined)
+        await bd("update", created.id, "--status", options.status);
       if (options.rank !== undefined) {
         await bd("update", created.id, `--metadata=${JSON.stringify({ rank: options.rank })}`);
       }
