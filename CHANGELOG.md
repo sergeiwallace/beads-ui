@@ -16,6 +16,13 @@ documentation.
 
 ### Fixed
 
+- The host refresher no longer starts one `bd vc status` per store on every beat. It takes each
+  store's head from `~/.beads/shared-server/change-keys.json`, which the ai-harness notifier
+  writes every 15 seconds, while the entry is fresh (10 seconds by the file's own bound), and
+  otherwise reads every store's head and working root in one `bd --readonly sql`, which it writes
+  back to the file. A failed read falls back to `bd vc status` per store, and a read after a
+  session's write still reads the store directly (ADR 0016). A 90 second sample on one host
+  counted 57 head reads before.
 - The pane no longer reads the whole store every 10 seconds while the host refresher is running
   but cannot serve it. On an overloaded Dolt server the refresher's head read timed out, every
   pane fell back to its own full read, and seven sessions made about one full-store list a second

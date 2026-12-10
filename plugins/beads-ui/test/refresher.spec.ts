@@ -30,6 +30,18 @@ const args = process.argv.slice(2);
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ cwd: process.cwd(), args, ppid: process.ppid }) + "\\n");
 if (fs.existsSync("fail")) { process.stderr.write("Error: database is locked\\n"); process.exit(1); }
 if (fs.existsSync("hang")) { setInterval(() => {}, 1000); return; }
+if (args[0] === "--readonly" && args[1] === "sql") {
+  if (process.env.STUB_SQL !== "1") { process.stderr.write("Error: sql refused\\n"); process.exit(1); }
+  const names = [...args[2].matchAll(/@@\`([A-Za-z0-9_-]+)_head\`/g)].map((match) => match[1]);
+  const at = (name, file, fallback) => {
+    const path = require("node:path").join(process.env.STUB_ROOT, name, file);
+    return fs.existsSync(path) ? fs.readFileSync(path, "utf8").trim() : fallback;
+  };
+  const row = {};
+  names.forEach((name, i) => { row["h" + i] = at(name, "head", "head-1"); row["w" + i] = at(name, "working", "working-1"); });
+  process.stdout.write(JSON.stringify([row]) + "\\n");
+  process.exit(0);
+}
 const issues = JSON.parse(fs.readFileSync("issues.json", "utf8"));
 if (args[0] === "vc") {
   if (fs.existsSync("slow-head")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(fs.readFileSync("slow-head", "utf8")));
@@ -136,7 +148,12 @@ function host(stores: Record<string, Issue[]>, unsynced: string[] = []) {
   );
   const log = join(root, "bd.log");
   writeFileSync(log, "");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, STUB_LOG: log };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH ?? ""}`,
+    STUB_LOG: log,
+    STUB_ROOT: root,
+  };
   return { root, home, state, log, env };
 }
 
@@ -714,6 +731,131 @@ describe("the host refresher", { timeout: budget(30_000) }, () => {
     });
   });
 
+  describe("the shared change-key file (ADR 0016)", () => {
+    const KEEP_RUNNING = [...FAST.slice(0, 6), "--idle-ms", "60000"];
+    const changeKeys = (h: Host) => join(h.home, ".beads/shared-server/change-keys.json");
+    const keysOf = (heads: Record<string, string>, at: number, freshMs?: number) =>
+      JSON.stringify({
+        schema: 1,
+        ...(freshMs === undefined ? {} : { fresh_ms: freshMs }),
+        stores: Object.fromEntries(
+          Object.entries(heads).map(([name, head]) => [name, { head, working: "w-1", at }]),
+        ),
+      });
+    const verb = (h: Host, name: string) =>
+      calls(h).filter((call) => call.args[0] === name || call.args[1] === name);
+    const storeOf = (h: Host, store: string) =>
+      snapshot(h)?.stores?.find((one: { path: string }) => one.path === join(h.root, store));
+    const beats = async (h: Host, n: number) => {
+      let seen = snapshot(h)?.beatAt ?? 0;
+      for (let i = 0; i < n; i++) {
+        const after = seen;
+        seen = await until(() => {
+          const at = snapshot(h)?.beatAt;
+          return at !== undefined && at > after ? at : undefined;
+        });
+      }
+    };
+
+    it("should read no store's head while the shared file holds a fresh key for it, and count a store again once its key moves", async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3");
+      writeFileSync(changeKeys(h), keysOf({ OPS: "head-1", BU: "head-1" }, Date.now(), 600_000));
+
+      launch(h, "token-shared01", KEEP_RUNNING);
+      await until(() => storeOf(h, "OPS"));
+      await beats(h, 3);
+      const counted = verb(h, "count").length;
+
+      expect(verb(h, "vc")).toEqual([]);
+      expect(verb(h, "sql")).toEqual([]);
+
+      writeFileSync(
+        join(h.root, "OPS", "issues.json"),
+        JSON.stringify([...(STORES.OPS ?? []), { status: "open", assignee: "ops-vm-3" }]),
+      );
+      writeFileSync(changeKeys(h), keysOf({ OPS: "head-2", BU: "head-1" }, Date.now(), 600_000));
+      const moved = await until(() => {
+        const store = storeOf(h, "OPS");
+        return store?.statuses?.open?.["ops-vm-3"] === 2 ? store : undefined;
+      });
+
+      expect(moved.ok).toBe(true);
+      expect(verb(h, "count").length).toBeGreaterThan(counted);
+      expect(verb(h, "vc")).toEqual([]);
+    });
+
+    it("should read every store's key in one bd sql when the shared file holds none fresh, and write what it read", async () => {
+      const h = host(STORES);
+      h.env.STUB_SQL = "1";
+      register(h, "ops-vm-3");
+      writeFileSync(changeKeys(h), keysOf({ OPS: "head-0" }, Date.now() - HOUR, 10_000));
+
+      launch(h, "token-shared02", KEEP_RUNNING);
+      await until(() => storeOf(h, "BU"));
+      await beats(h, 2);
+
+      expect(verb(h, "vc")).toEqual([]);
+      const sql = verb(h, "sql");
+      expect(sql.length).toBeGreaterThanOrEqual(1);
+      expect(sql[0]?.args.slice(0, 2)).toEqual(["--readonly", "sql"]);
+      expect(sql[0]?.args[2]).toContain("@@`OPS_working`");
+      expect(sql[0]?.args[2]).toContain("@@`BU_working`");
+      const shared = readJson(changeKeys(h));
+      expect(shared.schema).toBe(1);
+      expect(shared.fresh_ms).toBe(10_000);
+      expect(shared.stores.OPS).toMatchObject({ head: "head-1", working: "working-1" });
+      expect(shared.stores.BU).toMatchObject({ head: "head-1", working: "working-1" });
+      expect(shared.stores.OPS.at).toBeGreaterThan(Date.now() - HOUR);
+    });
+
+    for (const [label, text] of [
+      ["unreadable", "{not json"],
+      ["stale", keysOf({ OPS: "head-1", BU: "head-1" }, Date.now() - HOUR, 10_000)],
+    ] as const) {
+      it(`should read each store's head with bd vc status when the shared file is ${label} and the key read fails`, async () => {
+        const h = host(STORES);
+        register(h, "ops-vm-3");
+        writeFileSync(changeKeys(h), text);
+
+        launch(h, `token-fallbk-${label.slice(0, 3)}`, KEEP_RUNNING);
+        await until(() => storeOf(h, "OPS"));
+        await beats(h, 2);
+
+        const heads = verb(h, "vc");
+        expect(heads.filter((call) => call.cwd === join(h.root, "OPS")).length).toBeGreaterThan(1);
+        expect(heads.filter((call) => call.cwd === join(h.root, "BU")).length).toBeGreaterThan(1);
+        expect(storeOf(h, "OPS").ok).toBe(true);
+        expect(readFileSync(changeKeys(h), "utf8")).toBe(text);
+      });
+    }
+
+    it("should read a store's head directly on a wake marker even while the shared file holds a fresh key", async () => {
+      const h = host(STORES);
+      register(h, "ops-vm-3");
+      writeFileSync(changeKeys(h), keysOf({ OPS: "head-1", BU: "head-1" }, Date.now(), 600_000));
+      launch(h, "token-shared03", ["--renew-ms", "100", "--idle-ms", "60000"]);
+      await until(() => storeOf(h, "OPS"));
+
+      writeFileSync(
+        join(h.root, "OPS", "issues.json"),
+        JSON.stringify([...(STORES.OPS ?? []), { status: "open", assignee: "ops-vm-3" }]),
+      );
+      writeFileSync(join(h.root, "OPS", "head"), "head-2");
+      writeFileSync(
+        join(h.state, "wake", "_marker.json"),
+        JSON.stringify({ path: join(h.root, "OPS"), at: Date.now() }),
+      );
+      const woken = await until(() => {
+        const store = storeOf(h, "OPS");
+        return store?.statuses?.open?.["ops-vm-3"] === 2 ? store : undefined;
+      });
+
+      expect(woken.ok).toBe(true);
+      expect(verb(h, "vc").map((call) => call.cwd)).toEqual([join(h.root, "OPS")]);
+    });
+  });
+
   describe("board snapshots (T-1B.4, T-1B.8)", () => {
     const boardOf = (h: Host, store: string) =>
       readJson(
@@ -887,7 +1029,9 @@ describe("the host refresher", { timeout: budget(30_000) }, () => {
       const ops = snapshot(h).stores.find((store: { name: string }) => store.name === "OPS");
       expect(ops.statuses.open).toEqual({ "ops-vm-3": 2 });
       expect(existsSync(join(h.state, "wake", "_marker.json"))).toBe(false);
-      expect(calls(h).filter((call) => call.cwd === join(h.root, "BU"))).toHaveLength(5);
+      expect(
+        calls(h).filter((call) => call.cwd === join(h.root, "BU") && call.args[1] !== "sql"),
+      ).toHaveLength(5);
     });
 
     it("should read the main tree's counts and the worktree's board again on a wake marker from a linked worktree", async () => {
