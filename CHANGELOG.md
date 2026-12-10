@@ -31,6 +31,12 @@ documentation.
   returns. A store skipped for its size, a host with no refresher, the read when the pane opens
   and the read after a write are unchanged. The refresher's head read also gets 20 seconds
   instead of the counts' 8, so a slow answer still keeps an unchanged store's snapshot current.
+- The host refresher reads each Beads database once a beat, however many linked worktrees open a
+  pane on it. Each worktree's board used to run its own `bd vc status` and its own three board
+  reads, so five ai-harness worktrees with a pane open cost 20 bd starts a beat on the largest
+  store. Under that load the reads missed the beat's deadline, the boards went stale, and every
+  pane fell back to reading bd itself. Now the worktrees share the main tree's head read and one
+  set of board reads: 3 bd starts for those five boards, and each still gets its own file.
 - The web server no longer keeps about 1 GiB of memory after a start that rebuilds the client.
   The start ran the Vite build inside the server, and the build's native memory stayed in the
   process for its whole life, mostly in swap. The build now runs as its own process. Measured

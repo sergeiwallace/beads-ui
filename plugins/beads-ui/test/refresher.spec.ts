@@ -1034,6 +1034,44 @@ describe("the host refresher", { timeout: budget(30_000) }, () => {
       ).toHaveLength(5);
     });
 
+    it("should read one database once a beat when panes read its board through several linked worktrees", async () => {
+      const h = host(MANY);
+      const trees = ["ops-vm-1", "ops-vm-2"].map((name) => {
+        const tree = join(h.root, "OPS", ".worktrees", name);
+        mkdirSync(tree, { recursive: true });
+        writeFileSync(join(tree, "issues.json"), JSON.stringify(MANY.OPS));
+        register(h, name, { boards: [{ name, path: tree, prefix: "OPS" }] });
+        return tree;
+      });
+
+      launch(h, "token-onedb001", [...FAST.slice(0, 6), "--idle-ms", "60000"]);
+      const entries = await until(() => {
+        const boards = trees.map((tree) =>
+          snapshot(h)?.boards?.find((entry: { path: string }) => entry.path === tree),
+        );
+        return boards.every((entry) => entry?.ok === true) ? boards : undefined;
+      });
+      const heads = () => calls(h).filter((call) => call.args[0] === "vc").length;
+      await until(() => (heads() >= 6 ? true : undefined));
+
+      expect(entries.map((entry) => entry.head)).toEqual(["head-1", "head-1"]);
+      for (const tree of trees) {
+        const file = join(
+          h.state,
+          "boards",
+          "token-onedb001",
+          `${tree.replace(/[^A-Za-z0-9._-]/g, "_")}.json`,
+        );
+        expect(readJson(file)?.path).toBe(tree);
+      }
+      expect(lists(h)).toHaveLength(2);
+      expect(calls(h).filter((call) => call.args[0] === "statuses")).toHaveLength(1);
+      expect(
+        calls(h).filter((call) => call.args[0] === "vc" && trees.includes(call.cwd)),
+        "the worktrees' head is the main tree's count read",
+      ).toEqual([]);
+    });
+
     it("should read the main tree's counts and the worktree's board again on a wake marker from a linked worktree", async () => {
       const h = host(STORES);
       const tree = join(h.root, "OPS", ".worktrees", "ops-vm-3");
