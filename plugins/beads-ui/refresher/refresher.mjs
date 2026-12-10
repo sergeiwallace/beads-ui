@@ -563,6 +563,29 @@ const parseJson = (text) => {
 };
 
 /**
+ * The rows a board draws, read from `store` by `deadline`: `bd statuses`, the open issues and the
+ * newest closed page, cut to the drawn fields. Every path to one database draws the same rows, so
+ * a beat reads them once per database and head (AIH-164ica). `unread` when the deadline cut a read
+ * short, `error` naming the read that failed.
+ */
+async function readBoardRows(store, deadline) {
+  const [openArgv, closedArgv] = boardReadArgvs();
+  const parts = [];
+  for (const argv of [statusesArgv(), openArgv, closedArgv]) {
+    const ran = await count(store, argv, deadline, BOARD_TIMEOUT_MS, BOARD_BUFFER);
+    if (ran.unread === true) return { unread: true };
+    if (!ran.ok) return { error: `${argv.slice(0, 2).join(" ")} failed (${ran.error})` };
+    const json = parseJson(ran.stdout);
+    if (!json.ok) return { error: `${argv.slice(0, 2).join(" ")} did not answer JSON` };
+    parts.push(json.value);
+  }
+  const [statuses, open, closed] = parts;
+  if (!Array.isArray(open) || !Array.isArray(closed)) return { error: "bd list answered no list" };
+  const issues = [...open, ...closed].map(boardRow).filter((row) => row !== undefined);
+  return { statuses, issues, readAt: Date.now() };
+}
+
+/**
  * One store's board snapshot (T-1B.4, D-29), in this refresher's own `boards/<token>/`. The
  * store's Dolt head is read first: when it is the head `known` was read at and the file is there,
  * nothing else is read and only `checkedAt` moves; `inherited` is the file the last refresher
@@ -572,7 +595,17 @@ const parseJson = (text) => {
  * lease check, made just before the write; undefined means it failed and nothing was written. A
  * read the cycle's `deadline` cuts short keeps `known` as it was, its `checkedAt` unmoved.
  */
-async function readBoard(store, known, dir, token, writable, inherited, deadline, shared) {
+async function readBoard(
+  store,
+  known,
+  dir,
+  token,
+  writable,
+  inherited,
+  deadline,
+  shared,
+  readRows = () => readBoardRows(store, deadline),
+) {
   const { at: checkedAt, ran: head, commit } = shared ?? (await readHead(store, deadline));
   const failed = (error, handed = {}) => ({
     path: store.path,
@@ -598,20 +631,10 @@ async function readBoard(store, known, dir, token, writable, inherited, deadline
       }
     }
   }
-  const [openArgv, closedArgv] = boardReadArgvs();
-  const parts = [];
-  for (const argv of [statusesArgv(), openArgv, closedArgv]) {
-    const ran = await count(store, argv, deadline, BOARD_TIMEOUT_MS, BOARD_BUFFER);
-    if (ran.unread === true) return known ?? failed(UNREAD);
-    if (!ran.ok) return failed(`${argv.slice(0, 2).join(" ")} failed (${ran.error})`);
-    const json = parseJson(ran.stdout);
-    if (!json.ok) return failed(`${argv.slice(0, 2).join(" ")} did not answer JSON`);
-    parts.push(json.value);
-  }
-  const [statuses, open, closed] = parts;
-  if (!Array.isArray(open) || !Array.isArray(closed)) return failed("bd list answered no list");
-  const issues = [...open, ...closed].map(boardRow).filter((row) => row !== undefined);
-  const readAt = Date.now();
+  const rows = await readRows(commit);
+  if (rows.unread === true) return known ?? failed(UNREAD);
+  if (rows.error !== undefined) return failed(rows.error);
+  const { statuses, issues, readAt } = rows;
   const text = `${JSON.stringify({ schema: BOARD_SCHEMA, path: store.path, name: store.name, head: commit, readAt, statuses, issues })}\n`;
   const bytes = Buffer.byteLength(text);
   if (bytes > BOARD_MAX_BYTES) {
@@ -845,6 +868,20 @@ function storesToRead(home, sessions) {
 
 const withPrefix = (store, prefix) => (prefix === undefined ? store : { ...store, prefix });
 
+/**
+ * One beat's reads shared by every path to one database (AIH-164ica): the first path to ask for
+ * a read starts it, and each later path to that database, as `sameDatabase` tells them apart,
+ * waits on the same answer instead of running bd again.
+ */
+function sharedReads() {
+  const started = new Map();
+  return (kind, store, read) => {
+    const key = `${kind} ${store.prefix === undefined ? `path ${realOf(store.path)}` : `prefix ${store.prefix}`}`;
+    if (!started.has(key)) started.set(key, read());
+    return started.get(key);
+  };
+}
+
 async function run(options) {
   const dir = options["state-dir"];
   const token = options.token;
@@ -896,7 +933,7 @@ async function run(options) {
     );
     if (old.ok && old.value.error === undefined) review = old.value;
   }
-  const boardOf = (store, deadline, head) =>
+  const boardOf = (store, deadline, head, once = sharedReads()) =>
     readBoard(
       store,
       boards.get(store.path)?.value,
@@ -906,6 +943,7 @@ async function run(options) {
       inherited.get(store.path),
       deadline,
       head,
+      (commit) => once(`rows ${commit}`, store, () => readBoardRows(store, deadline)),
     );
   let storeList = [];
   let boardList = [];
@@ -954,13 +992,13 @@ async function run(options) {
   };
   /**
    * Reads one store's counts, and its board when a pane reads it, from `shared` (the beat's head
-   * for it from the change-key file) when given, else from its own head read; false once the lease
-   * is lost.
+   * for it from the change-key file) when given, else from the beat's one head read of its
+   * database; false once the lease is lost.
    */
-  const readStore = async (store, withBoard, deadline, shared) => {
+  const readStore = async (store, withBoard, deadline, shared, once = sharedReads()) => {
     const startedAt = Date.now();
     if (!holds()) return false;
-    const head = shared ?? (await readHead(store, deadline));
+    const head = shared ?? (await once("head", store, () => readHead(store, deadline)));
     const known = counts.get(store.path);
     const counted = await countStore(store, windows, holds, deadline, head, known, doneMs);
     if (counted === undefined) return false;
@@ -968,7 +1006,7 @@ async function run(options) {
     keepNewer(counts, store.path, value, startedAt, gate);
     if (!withBoard) return holds();
     if (!holds()) return false;
-    const entry = await boardOf(store, deadline, head);
+    const entry = await boardOf(store, deadline, head, once);
     if (entry === undefined) return false;
     keepNewer(boards, store.path, entry, startedAt);
     return holds();
@@ -1065,15 +1103,17 @@ async function run(options) {
     const deadline = began + cycleMs;
     const heads = await sharedHeads(options.home, storeList, deadline, token);
     if (!holds()) return quit();
+    const once = sharedReads();
     const reads = storeList.map((store) => () => {
       const withBoard = boardList.some((board) => samePath(board.path, store.path));
-      return readStore(store, withBoard, deadline, heads.get(store.prefix));
+      return readStore(store, withBoard, deadline, heads.get(store.prefix), once);
     });
     for (const store of boardList) {
       if (storeList.some((known) => samePath(known.path, store.path))) continue;
       reads.push(async () => {
         if (!holds()) return false;
-        const entry = await boardOf(store, deadline);
+        const head = await once("head", store, () => readHead(store, deadline));
+        const entry = await boardOf(store, deadline, head, once);
         if (entry === undefined) return false;
         keepNewer(boards, store.path, entry, began);
         return true;
