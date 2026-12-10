@@ -512,7 +512,7 @@ describe("create and close through a stub bd", () => {
   it("should run bd close on the id and return ok when bd exits 0", async () => {
     const { stub, client } = await stubbed({});
     expect(await client.close("BU-abc")).toEqual({ kind: "ok", value: undefined });
-    expect(await stub.calls()).toEqual(["close BU-abc --json"]);
+    expect(await stub.calls()).toEqual(["close BU-abc --reason done: closed in beads-ui --json"]);
   });
 
   it("should return failed with bd's text when bd close refuses", async () => {

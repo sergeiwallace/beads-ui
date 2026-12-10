@@ -94,7 +94,14 @@ describe("bd argv builders", () => {
       "--force",
       "--json",
     ]);
-    expect(closeArgv("BU-2zw")).toEqual(["bd", "close", "BU-2zw", "--json"]);
+    expect(closeArgv("BU-2zw")).toEqual([
+      "bd",
+      "close",
+      "BU-2zw",
+      "--reason",
+      "done: closed in beads-ui",
+      "--json",
+    ]);
     expect(reopenArgv("BU-2zw")).toEqual(["bd", "reopen", "BU-2zw", "--json"]);
   });
 
