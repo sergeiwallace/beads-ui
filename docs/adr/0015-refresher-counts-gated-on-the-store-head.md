@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted.
+Accepted. Extended by 0016, which takes the head from the shared
+change-key file while it is fresh.
 
 ## Context
 

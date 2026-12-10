@@ -91,6 +91,14 @@ const UNREAD = "not read before the beat's deadline";
 const BOARD_BUFFER = 256 * 1024 * 1024;
 /** A registry file this old names a session long gone; the holder removes it. */
 const REGISTRY_KEEP_MS = 86_400_000;
+/**
+ * Every store's head and working root, shared with the ai-harness notifier under the home
+ * directory (ADR 0016); `fresh_ms` in the file bounds how old an entry may be and still be used.
+ */
+const CHANGE_KEYS_FILE = ".beads/shared-server/change-keys.json";
+const CHANGE_KEYS_SCHEMA = 1;
+/** A Dolt database name a change-key read may name, as `headsArgv` in core allows. */
+const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 const NUMBER_FLAGS = [
   "beat-ms",
@@ -364,6 +372,119 @@ function count(store, argv, deadline, timeout = COUNT_TIMEOUT_MS, maxBuffer = 4 
       },
     );
   });
+}
+
+const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const hash = (value) => typeof value === "string" && value !== "";
+
+/** The shared file's bound and well-formed entries; none when it is missing or unreadable. */
+function readChangeKeys(home) {
+  let json;
+  try {
+    json = JSON.parse(readText(join(home, CHANGE_KEYS_FILE)) ?? "");
+  } catch {
+    return { stores: {} };
+  }
+  if (!isRecord(json) || json.schema !== CHANGE_KEYS_SCHEMA || !isRecord(json.stores)) {
+    return { stores: {} };
+  }
+  const stores = {};
+  for (const [name, entry] of Object.entries(json.stores)) {
+    if (isRecord(entry) && hash(entry.head) && hash(entry.working) && Number.isInteger(entry.at)) {
+      stores[name] = { head: entry.head, working: entry.working, at: entry.at };
+    }
+  }
+  const freshMs = Number.isFinite(json.fresh_ms) && json.fresh_ms > 0 ? json.fresh_ms : undefined;
+  return { freshMs, stores };
+}
+
+/**
+ * Merges `entries` into the shared file, keeping the newer read of each store and its bound; false
+ * when it cannot be written, which only costs the next reader its own key read.
+ */
+function writeChangeKeys(home, entries, token) {
+  const path = join(home, CHANGE_KEYS_FILE);
+  const known = readChangeKeys(home);
+  const stores = { ...known.stores };
+  for (const [name, entry] of Object.entries(entries)) {
+    if (stores[name] === undefined || stores[name].at <= entry.at) stores[name] = entry;
+  }
+  const bound = known.freshMs === undefined ? {} : { fresh_ms: known.freshMs };
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeWhole(
+      path,
+      `${JSON.stringify({ schema: CHANGE_KEYS_SCHEMA, ...bound, stores })}\n`,
+      token,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every named database's head and working root in one read-only statement. */
+const changeKeysArgv = (databases) => [
+  "bd",
+  "--readonly",
+  "sql",
+  `SELECT ${databases.map((name, i) => `@@\`${name}_head\` AS h${i}, @@\`${name}_working\` AS w${i}`).join(", ")}`,
+  "--json",
+];
+
+/** The keys a change-key read printed, one per database in its order, or undefined. */
+function parseChangeKeys(text, count) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const row = Array.isArray(json) && json.length === 1 ? json[0] : undefined;
+  if (!isRecord(row)) return undefined;
+  const keys = [];
+  for (let i = 0; i < count; i++) {
+    if (!hash(row[`h${i}`]) || !hash(row[`w${i}`])) return undefined;
+    keys.push({ head: row[`h${i}`], working: row[`w${i}`] });
+  }
+  return keys;
+}
+
+/**
+ * The head of every store with a prefix, by prefix, as `readHead` gives it (ADR 0016): from the
+ * shared file while its entry is fresh, else from one key read for all the rest, which is then
+ * written to the file. A store missing from the result reads its own head.
+ */
+async function sharedHeads(home, stores, deadline, token) {
+  const heads = new Map();
+  const known = readChangeKeys(home);
+  const now = Date.now();
+  const missing = [];
+  for (const store of stores) {
+    const name = store.prefix;
+    if (name === undefined || !DATABASE_NAME.test(name) || heads.has(name)) continue;
+    if (missing.some((one) => one.prefix === name)) continue;
+    const entry = known.stores[name];
+    const age = entry === undefined ? undefined : now - entry.at;
+    if (known.freshMs !== undefined && age !== undefined && age >= 0 && age <= known.freshMs) {
+      heads.set(name, { at: entry.at, ran: { ok: true, stdout: "" }, commit: entry.head });
+    } else {
+      missing.push(store);
+    }
+  }
+  if (missing.length === 0) return heads;
+  const at = Date.now();
+  const names = missing.map((store) => store.prefix);
+  const ran = await count(missing[0], changeKeysArgv(names), deadline, HEAD_TIMEOUT_MS);
+  const keys = ran.ok ? parseChangeKeys(ran.stdout, names.length) : undefined;
+  if (keys === undefined) return heads;
+  const entries = {};
+  names.forEach((name, i) => {
+    entries[name] = { ...keys[i], at };
+    heads.set(name, { at, ran: { ok: true, stdout: "" }, commit: keys[i].head });
+  });
+  writeChangeKeys(home, entries, token);
+  return heads;
 }
 
 async function readHead(store, deadline) {
@@ -831,11 +952,15 @@ async function run(options) {
     dropOtherTokens(dir, token, Date.now(), staleMs, holds);
     return true;
   };
-  /** Reads one store's counts, and its board when a pane reads it; false once the lease is lost. */
-  const readStore = async (store, withBoard, deadline) => {
+  /**
+   * Reads one store's counts, and its board when a pane reads it, from `shared` (the beat's head
+   * for it from the change-key file) when given, else from its own head read; false once the lease
+   * is lost.
+   */
+  const readStore = async (store, withBoard, deadline, shared) => {
     const startedAt = Date.now();
     if (!holds()) return false;
-    const head = await readHead(store, deadline);
+    const head = shared ?? (await readHead(store, deadline));
     const known = counts.get(store.path);
     const counted = await countStore(store, windows, holds, deadline, head, known, doneMs);
     if (counted === undefined) return false;
@@ -938,9 +1063,11 @@ async function run(options) {
     boardList = unique(sessions.flatMap((session) => session.boards));
     liveIds = [...new Set(sessions.map((session) => session.id))].sort();
     const deadline = began + cycleMs;
+    const heads = await sharedHeads(options.home, storeList, deadline, token);
+    if (!holds()) return quit();
     const reads = storeList.map((store) => () => {
       const withBoard = boardList.some((board) => samePath(board.path, store.path));
-      return readStore(store, withBoard, deadline);
+      return readStore(store, withBoard, deadline, heads.get(store.prefix));
     });
     for (const store of boardList) {
       if (storeList.some((known) => samePath(known.path, store.path))) continue;
