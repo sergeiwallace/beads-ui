@@ -29,6 +29,7 @@ import {
   CommandPalette,
   dropIndex,
   HeldDetail,
+  HostedSessions,
   IssueDetail,
   listView,
   type OwnerChoices,
@@ -755,6 +756,12 @@ export function App() {
     () => api.sessions(viewStore ?? undefined),
     Math.max(10, meta?.refreshSeconds ?? 10),
   );
+  const hosted = useViewRead(
+    route.view === "sessions",
+    "hosted-status",
+    () => api.hostedStatus(),
+    Math.max(60, meta?.refreshSeconds ?? 60),
+  );
   const queueBlocked = queryParam(listQuery, BLOCKED_PARAM) === "1";
   const queueFilters = useMemo(() => decodeQueueFilters(listQuery ?? ""), [listQuery]);
   const queue = useViewRead(
@@ -1378,6 +1385,8 @@ export function App() {
                   }}
                 />
               )}
+              <ReadState read={hosted} />
+              {hosted.data !== undefined && <HostedSessions view={hosted.data.view} />}
             </>
           )}
           {route.view === "issue" && detail?.holders !== undefined && (
