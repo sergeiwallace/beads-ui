@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { card, expect, test, written } from "./fixtures.ts";
+import { card, column, expect, test, written } from "./fixtures.ts";
 
 /** The next write the page sends to one of an issue's W1 routes. */
 const sent = (page: Page, id: string, kind: "sprint" | "owner" | "list-rank") =>
@@ -175,6 +175,8 @@ test.describe("inline edits", () => {
     expect((await write).status()).toBe(409);
     const toast = page.locator(".bu-toast[data-kind='conflict']");
     await expect(toast).toContainText("Priority not written: changed elsewhere");
+    await expect(column(page, "in_progress").locator(`[data-card-id="${id}"]`)).toBeVisible();
+    await showCardActions(card(page, id), isMobile);
     await expect(card(page, id).getByRole("combobox", { name: `Priority of ${id}` })).toHaveValue(
       "2",
     );
