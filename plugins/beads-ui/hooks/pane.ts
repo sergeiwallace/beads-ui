@@ -491,6 +491,15 @@ export class BeadsPane {
   /** Why the store's board snapshot cannot be drawn, as the refresher named it. */
   boardSkipped: string | undefined;
   /**
+   * True after a periodic snapshot check found a live refresher that has not served the store:
+   * no current snapshot of it, or a read of it that failed. The pane then spaces its own reads.
+   */
+  private unserved = false;
+  /** The spacing of the pane's own reads while `unserved`; undefined at refresh_seconds. */
+  private backoffMs: number | undefined;
+  /** The earliest time the next of those reads runs. */
+  private nextDirectAt = 0;
+  /**
    * The Timeline's own read (T-2B.9): the store's closed epics and milestones, read when the
    * Timeline opens, and kept while the board draws the same snapshot head of the same store.
    */
@@ -768,9 +777,12 @@ export class BeadsPane {
    * One read set. The board comes from the host refresher's snapshot of the store while one is
    * running and current (D-26, D-29), else from bd: `bd statuses`, the open issues and the newest
    * closed page, never every closed issue (T-1B.8). `direct` always reads bd, as after a write
-   * and when the pane opens. While the pane is open it also reads `bd ready` and the open
-   * Detail's `bd show` and `bd history --events`. A failed or timed-out read keeps the last good
-   * board, and the next refresh tries again.
+   * and when the pane opens. While a refresher runs but has not served the store, as when a slow
+   * server times its reads out, a periodic refresh reads bd at refresh_seconds, then twice that
+   * apart, doubling up to `backoff_max_seconds`, so the panes do not add load to that server; a
+   * current snapshot resets the spacing. While the pane is open it also reads `bd ready` and the
+   * open Detail's `bd show` and `bd history --events`. A failed or timed-out read keeps the last
+   * good board, and the next refresh tries again.
    */
   async refresh(options: { direct?: boolean } = {}): Promise<void> {
     if (this.host === undefined) return;
@@ -788,7 +800,11 @@ export class BeadsPane {
       const snapshot = options.direct === true ? false : await this.fromSnapshot(true);
       let loaded = snapshot;
       const ready = full ? this.run(readyArgv(), READ_TIMEOUT_MS) : undefined;
-      if (!snapshot) {
+      if (options.direct !== true && !this.unserved) {
+        this.backoffMs = undefined;
+        this.nextDirectAt = 0;
+      }
+      if (!snapshot && (options.direct === true || (await this.directDue()))) {
         const [open, closed] = boardReadArgvs();
         const [statuses, opened, closedPage] = await Promise.all([
           this.run(statusesArgv(), READ_TIMEOUT_MS),
@@ -831,6 +847,24 @@ export class BeadsPane {
     }
   }
 
+  /**
+   * Whether a periodic refresh the snapshot did not serve reads bd now. Only while the last check
+   * found a live refresher that has not served the store does it wait: the spacing doubles from
+   * refresh_seconds at each read up to backoff_max_seconds, both read at call time.
+   */
+  private async directDue(): Promise<boolean> {
+    if (!this.unserved) return true;
+    const now = (await this.host?.now().catch(() => undefined)) ?? 0;
+    if (now < this.nextDirectAt) return false;
+    const { refreshSeconds, backoffMaxSeconds } = this.config.config;
+    this.backoffMs =
+      this.backoffMs === undefined
+        ? refreshSeconds * 1000
+        : Math.min(this.backoffMs * 2, backoffMaxSeconds * 1000);
+    this.nextDirectAt = now + this.backoffMs;
+    return true;
+  }
+
   /** The host refresher's state directory, where the board snapshots live. */
   private async stateDir(): Promise<string | undefined> {
     const xdgStateHome = await this.host?.stateHome().catch(() => undefined);
@@ -846,6 +880,7 @@ export class BeadsPane {
    * named on the pane and read directly.
    */
   private async fromSnapshot(current: boolean): Promise<boolean> {
+    if (current) this.unserved = false;
     const host = this.host;
     const dir = await this.stateDir();
     if (host === undefined || dir === undefined || this.store?.ok !== true) return false;
@@ -870,10 +905,17 @@ export class BeadsPane {
       (one) => one.path.replace(/\/+$/, "") === path,
     );
     this.boardSkipped = entry?.ok === false ? entry.error : undefined;
-    if (counts === undefined) return false;
+    const live = refresherRunning(lease, now);
+    const unserved = () => {
+      if (current) this.unserved = live;
+      return false;
+    };
+    if (counts === undefined) return unserved();
     if (current) {
-      if (entry?.ok !== true || !refresherRunning(lease, now)) return false;
-      if (now - entry.checkedAt > STALE_MS || entry.readAt < this.wroteAt) return false;
+      if (entry?.ok === false && entry.paneReads === true) return false;
+      if (entry?.ok !== true || !live) return unserved();
+      if (now - entry.checkedAt > STALE_MS) return unserved();
+      if (entry.readAt < this.wroteAt) return false;
       if (entry.head === this.boardHead && this.board.loaded) return true;
     }
     if (entry?.ok === false) return false;
@@ -882,10 +924,10 @@ export class BeadsPane {
       .readFile(`${dir}/${boardPath(counts.token, file)}`)
       .catch(() => undefined);
     const board = text === undefined ? undefined : parseBoardSnapshot(text);
-    if (board?.ok !== true || board.value.path.replace(/\/+$/, "") !== path) return false;
+    if (board?.ok !== true || board.value.path.replace(/\/+$/, "") !== path) return unserved();
     const issues = parseIssueRows(board.value.issues);
     const statuses = parseStatusesJson(board.value.statuses);
-    if (!issues.ok || !statuses.ok || statuses.value.length === 0) return false;
+    if (!issues.ok || !statuses.ok || statuses.value.length === 0) return unserved();
     const confirmed =
       entry?.ok === true && entry.head === board.value.head ? entry.checkedAt : board.value.readAt;
     this.dispatch({

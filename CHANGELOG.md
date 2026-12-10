@@ -16,6 +16,14 @@ documentation.
 
 ### Fixed
 
+- The pane no longer reads the whole store every 10 seconds while the host refresher is running
+  but cannot serve it. On an overloaded Dolt server the refresher's head read timed out, every
+  pane fell back to its own full read, and seven sessions made about one full-store list a second
+  against that same server. The pane now doubles the gap between its own reads, from
+  `refresh_seconds` up to the new `backoff_max_seconds` (300 by default), until a current snapshot
+  returns. A store skipped for its size, a host with no refresher, the read when the pane opens
+  and the read after a write are unchanged. The refresher's head read also gets 20 seconds
+  instead of the counts' 8, so a slow answer still keeps an unchanged store's snapshot current.
 - The web server no longer keeps about 1 GiB of memory after a start that rebuilds the client.
   The start ran the Vite build inside the server, and the build's native memory stayed in the
   process for its whole life, mostly in swap. The build now runs as its own process. Measured
