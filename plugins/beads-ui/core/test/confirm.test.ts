@@ -138,7 +138,14 @@ describe("the delete confirmation", () => {
   test("should run bd close and never bd delete when Close instead is chosen", () => {
     const closing = reduceConfirm(atTypedId(), { type: "close-instead" });
 
-    expect(nextCommand(closing)).toEqual(["bd", "close", "BU-mg2.3", "--json"]);
+    expect(nextCommand(closing)).toEqual([
+      "bd",
+      "close",
+      "BU-mg2.3",
+      "--reason",
+      "done: closed in beads-ui",
+      "--json",
+    ]);
     const closed = run(
       closing,
       { type: "close-finished", exitCode: 0, message: "" },
@@ -172,6 +179,8 @@ describe("the delete confirmation", () => {
       "bd",
       "close",
       "BU-2zw",
+      "--reason",
+      "done: closed in beads-ui",
       "--json",
     ]);
   });

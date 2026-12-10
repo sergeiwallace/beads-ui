@@ -220,7 +220,7 @@ export function moveArgv(id: string, to: string, shown: string): BdArgv {
 }
 
 export function closeArgv(id: string): BdArgv {
-  return ["bd", "close", issueIdArg(id), "--json"];
+  return ["bd", "close", issueIdArg(id), "--reason", "done: closed in beads-ui", "--json"];
 }
 
 export function reopenArgv(id: string): BdArgv {

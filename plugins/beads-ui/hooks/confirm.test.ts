@@ -128,7 +128,7 @@ describe("the delete confirmation", () => {
     await confirm.press({ key: "close-instead" });
     await w.clock.settle();
 
-    expect(since()).toContain("bd close BU-mg2.3");
+    expect(since()).toContain("bd close BU-mg2.3 --reason done: closed in beads-ui");
     expect(
       since().filter((key) => key.startsWith("bd delete") && !key.includes("--dry-run")),
     ).toEqual([]);
