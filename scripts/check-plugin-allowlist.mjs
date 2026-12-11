@@ -5,7 +5,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { writeModScale } from "./time-scale.mjs";
 
 const NOTE =
-  /^(\.\/\S+) (hooks|calls|env reads|env writes|surface modules|gating hook with \.catch|gating hook without \.catch|may register what it does not spell at): (.*)$/;
+  /^(\.\/\S+) (hooks|calls|env reads|env writes|surface modules|gating hook with \.catch|gating hook without \.catch): (.*)$/;
 const VIA = / \(via [\w$.]+\)$/;
 const DEFAULT_MATCHER = / \(default matcher key: [\w$]+(?:, [\w$]+)*\)$/;
 const ENGINE_CALL = /(?<![\w$])\$\.[A-Za-z_]/;
