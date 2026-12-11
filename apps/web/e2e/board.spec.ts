@@ -7,11 +7,11 @@ test.describe("the Board", () => {
     const id = await app.store.create("Close from the board");
     await page.goto(app.url);
     await card(page, id)
-      .getByRole("button", { name: `Move ${id} to` })
+      .getByRole("button", { name: `Move to, ${id}` })
       .click();
     await page.getByRole("menuitem", { name: "closed", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: `Close ${id}` });
-    const reason = dialog.getByLabel("Close reason", { exact: true });
+    const reason = dialog.getByRole("textbox", { name: "Close reason" });
     const confirm = dialog.getByRole("button", { name: "Close task" });
     await expect(reason).toHaveValue("done: ");
     await expect(confirm).toBeDisabled();
