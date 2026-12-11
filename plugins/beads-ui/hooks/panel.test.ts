@@ -465,6 +465,7 @@ describe("every action by menu and by key (T-2B.4)", () => {
     });
     closedYet = true;
     await confirm.press({ key: "close-instead" });
+    await confirm.input({ key: "close-reason", text: "done: test", kind: "submit" });
     await w.clock.settle();
 
     expect((await ui.find({ key: "undo" }))?.props.hotkey).toBe("u");

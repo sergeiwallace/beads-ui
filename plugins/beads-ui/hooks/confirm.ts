@@ -11,6 +11,7 @@ import {
   openDeleteConfirm,
   reduceConfirm,
   type UndoClose,
+  validCloseReason,
 } from "../core/src/index.js";
 import { colorOf, styledUi } from "./components/look.js";
 import type { Host } from "./host.js";
@@ -69,15 +70,21 @@ export class DeleteConfirm {
     private readonly storeDir: () => string,
   ) {}
 
-  async open(issue: Issue, issues: readonly Issue[]): Promise<void> {
+  async open(
+    issue: Issue,
+    issues: readonly Issue[],
+    classes: readonly string[],
+    close = false,
+  ): Promise<void> {
     const host = this.host;
     if (host === undefined) return;
-    this.state = openDeleteConfirm(issue, issues);
+    this.state = openDeleteConfirm(issue, issues, classes);
+    if (close) this.state = reduceConfirm(this.state, { type: "close-instead" });
     this.dir = this.storeDir();
     this.epoch++;
     await host.openPane({
       id: CONFIRM_ID,
-      title: `Delete ${this.state.confirmToken}?`,
+      title: `${close ? "Close" : "Delete"} ${this.state.confirmToken}?`,
       focus: true,
       closeOnEscape: true,
       holdToasts: true,
@@ -143,6 +150,52 @@ export class DeleteConfirm {
     const state = this.state;
     if (state === undefined) {
       return Box({ children: [Text({ dimColor: true, children: "Nothing to delete." })] });
+    }
+    if (state.phase === "closing" || state.phase === "close-failed") {
+      return Box({
+        flexDirection: "column",
+        children: [
+          Text({ bold: true, children: `Close ${state.confirmToken}` }),
+          Text({ children: state.message ?? "Closing task..." }),
+        ],
+      });
+    }
+    if (state.phase === "close-reason") {
+      return Box({
+        flexDirection: "column",
+        gap: 1,
+        children: [
+          Text({ bold: true, children: `Close ${state.confirmToken}?` }),
+          Box({
+            gap: 1,
+            children: state.closeReasonClasses.map((name) =>
+              Button({
+                key: `close-class:${name}`,
+                label: name,
+                onPress: () => this.dispatch({ type: "close-class", name }),
+              }),
+            ),
+          }),
+          Input({
+            key: "close-reason",
+            label: "Close reason",
+            placeholder: "<class>: <text>",
+            value: state.typed,
+            submitLabel: "Close task",
+            onInput: (text) => this.dispatch({ type: "typed", text }),
+            onSubmit: (reason) => this.dispatch({ type: "submit-close", reason }),
+          }),
+          ...(validCloseReason(state.typed, state.closeReasonClasses)
+            ? [
+                Button({
+                  key: "close-task",
+                  label: "Close task",
+                  onPress: () => this.dispatch({ type: "submit-close", reason: state.typed }),
+                }),
+              ]
+            : []),
+        ],
+      });
     }
     const view = confirmView(state, width);
     const running =

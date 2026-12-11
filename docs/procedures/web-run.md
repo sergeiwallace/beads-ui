@@ -274,6 +274,9 @@ fallback while its stream is down.
 - The Board has one column per status `bd statuses` reports, grouped by category. Drag a card to
   another column to change its status. Every card also has a Move to button with the other
   statuses, so nothing needs a drag (WCAG 2.2, 2.5.7).
+- When you move a card to Closed, choose a reason class and add an explanation. The picker
+  starts with `done: `. A card held by a work-queue session must be closed by its holder with
+  a reason.
 - To reorder, drag a card above or below another in its own column, or pick Up one place or Down
   one place in its Move to menu. The card gets a `metadata.rank` key between its new neighbours,
   and no other card is renumbered. Rank is on by default in the web app; set
@@ -398,6 +401,10 @@ once, at start. `[auth]`, `[hosts]` and `[queue]` come from the user's file alon
 a positive number up to 2147483.647, the longest delay a Node timer holds; a value outside that
 range is named on stderr and the default is used.
 
+The default close reason classes are `done`, `superseded`, `duplicate`, `stale` and `rejected`.
+Replace them with `[close_reasons] classes` in the same file. If your installation runs a Beads
+close guard, choose classes that it accepts.
+
 ```toml
 [web]
 port = 4810            # --port overrides it
@@ -412,6 +419,9 @@ tailscale_serve = true # in your own file only; false on a host doctor should no
 [views]
 rank = true            # the web app's default; false keeps columns sorted
 soft_wip_limit = { in_progress = 5 }
+
+[close_reasons]
+classes = ["done", "superseded", "duplicate", "stale", "rejected"]
 
 [stores.default]
 refresh_seconds = 10   # how often the server polls the stores' heads, and the fallback re-read
@@ -574,7 +584,8 @@ store holding the id, or says no open store holds it.
 | `GET /api/events` | The browser's Server-Sent Events stream: `change` (`{ "stores", "asOf" }`, the stores whose head moved) and `stale` (`{ "since", "message", "retryInMs" }`) |
 | `GET /healthz` | No credential: 200 `{"status":"ok"}` while the allowlist reads, a store is open and the change feed, while a page is open, reads every head; else 503 `{"status":"unavailable"}` |
 | `GET /api/issues/:id?store=` | One issue, its comments and its `repository` |
-| `POST /api/issues/:id/status?store=` | `{ "to", "shown" }`: the guarded status write; 409 on exit 13. On a leased task with `[queue] url` set, 202 with `"via": "queue"`, or the queue's 409 |
+| `POST /api/issues/:id/status?store=` | `{ "to", "shown" }`: the guarded status write; 409 on exit 13. With `"to": "closed"` it also requires `"reason"` and uses the close route. Other moves on a leased task return 202 with `"via": "queue"`, or the queue's 409 |
+| `POST /api/issues/:id/close?store=` | `{ "reason": "done: verified the fix", "shown": "in_progress" }`. The reason is required and an invalid one returns 400 with the configured classes. When supplied, `shown` is checked before the close and a mismatch returns 409. The MCP-authenticated equivalent is `POST /api/mcp/v1/issues/:id/close` |
 | `POST /api/issues/:id/priority?store=` | `{ "priority", "shown" }`: priority, guarded by the shown status |
 | `POST /api/issues/:id/rank?store=` | `{ "shown", "above", "below", "aboveStore", "belowStore" }`: a rank key between the two neighbours, each read in its own store (the card's unless named); 409 when either moved before the write; 422 names a malformed neighbour |
 | `GET /api/roadmap?store=` | The Roadmap's bars, dependency lines and undated epics and milestones |
