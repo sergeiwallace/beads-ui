@@ -1,4 +1,6 @@
 import {
+  CLOSED_STATUS,
+  closeReasonHelp,
   type Issue,
   keyBetween,
   type Priority,
@@ -7,6 +9,7 @@ import {
   readRank,
   type Status,
   startsAtOf,
+  validCloseReason,
 } from "@beads-ui/core";
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
 import type { Allowlist, AllowlistHealth } from "./allowlist.ts";
@@ -335,6 +338,7 @@ async function boardRoute(request: ApiRequest, context: ApiContext): Promise<Api
       statuses,
       issues,
       rank: config.rank,
+      closeReasonClasses: config.closeReasonClasses,
       softWipLimit: config.softWipLimit,
       refreshSeconds: config.refreshSeconds,
       asOf: context.now(),
@@ -446,6 +450,7 @@ async function statusRoute(request: ApiRequest, context: ApiContext): Promise<Ap
   if (to === undefined || shown === undefined) {
     return invalid("a status move needs `to` and `shown`, the status the card was drawn in");
   }
+  if (to === CLOSED_STATUS) return closeRoute(request, context, shown);
   const store = await storeOf(request, context);
   if (!isStore(store)) return store;
   const queued = await queueStatusWrite(context, store.repository, id, to, shown);
@@ -668,14 +673,34 @@ async function createRoute(request: ApiRequest, context: ApiContext): Promise<Ap
 }
 
 /** `bd close` on a task (T-4.1, beads_close). */
-async function closeRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
+async function closeRoute(
+  request: ApiRequest,
+  context: ApiContext,
+  shown = text(request.body, "shown"),
+): Promise<ApiReply> {
+  const reason = text(request.body, "reason");
+  const { closeReasonClasses } = await context.config();
+  if (reason === undefined || !validCloseReason(reason, closeReasonClasses)) {
+    return invalid(closeReasonHelp(closeReasonClasses));
+  }
   const id = request.params.id ?? "";
   const store = await storeOf(request, context);
   if (!isStore(store)) return store;
-  const result = await guardedWrite(() => store.bd.close(id));
+  const queued = await queueStatusWrite(context, store.repository, id, CLOSED_STATUS, shown ?? "");
+  if ("reply" in queued) return queued.reply;
+  const result = await guardedWrite(() =>
+    store.bd.close(id, reason.trim(), shown === undefined ? undefined : { ifStatus: shown }),
+  );
   if (isReply(result)) return result;
   if (result.kind !== "ok") return bdFailure("bd close", result);
-  return { status: 200, body: { id, status: "closed" } };
+  return {
+    status: 200,
+    body: {
+      id,
+      status: CLOSED_STATUS,
+      ...(queued.notice === undefined ? {} : { notice: queued.notice }),
+    },
+  };
 }
 
 /**
@@ -699,6 +724,7 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", path: "/api/projects", handle: projectsRoute },
   { method: "GET", path: "/api/issues/:id", handle: issueRoute },
   { method: "POST", path: "/api/issues/:id/status", handle: statusRoute },
+  { method: "POST", path: "/api/issues/:id/close", handle: closeRoute },
   { method: "POST", path: "/api/issues/:id/priority", handle: priorityRoute },
   { method: "POST", path: "/api/issues/:id/rank", handle: rankRoute },
   { method: "GET", path: "/api/roadmap", handle: roadmapRoute },

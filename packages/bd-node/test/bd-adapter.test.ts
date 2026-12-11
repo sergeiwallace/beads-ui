@@ -273,7 +273,10 @@ describe("timeouts", () => {
     stubs.push(stub);
     const client = createBdClient({ cwd: stub.dir, env: stub.env, timeoutMs: -5 });
 
-    const results = [await client.list(), await client.close("BU-abc", { timeoutMs: 1_000 })];
+    const results = [
+      await client.list(),
+      await client.close("BU-abc", "done: test", { timeoutMs: 1_000 }),
+    ];
 
     for (const result of results) {
       expect(result).toEqual({
@@ -463,7 +466,7 @@ describe("update through a stub bd", () => {
 
   it("should return failed with the exit code and stderr when a guarded update exits 1", async () => {
     const { stub, client } = await stubbed({ exitCode: 1, stderr: "database is locked\n" });
-    const result = await client.update("BU-abc", { status: "closed" }, { ifStatus: "open" });
+    const result = await client.update("BU-abc", { status: "blocked" }, { ifStatus: "open" });
     expect(result).toEqual({
       kind: "failed",
       exitCode: 1,
@@ -511,13 +514,13 @@ describe("create and close through a stub bd", () => {
 
   it("should run bd close on the id and return ok when bd exits 0", async () => {
     const { stub, client } = await stubbed({});
-    expect(await client.close("BU-abc")).toEqual({ kind: "ok", value: undefined });
-    expect(await stub.calls()).toEqual(["close BU-abc --reason done: closed in beads-ui --json"]);
+    expect(await client.close("BU-abc", "done: test")).toEqual({ kind: "ok", value: undefined });
+    expect(await stub.calls()).toEqual(["close BU-abc --reason done: test --json"]);
   });
 
   it("should return failed with bd's text when bd close refuses", async () => {
     const { client } = await stubbed({ exitCode: 1, stderr: "BU-abc has open children\n" });
-    expect(await client.close("BU-abc")).toEqual({
+    expect(await client.close("BU-abc", "done: test")).toEqual({
       kind: "failed",
       exitCode: 1,
       stderr: "BU-abc has open children\n",
@@ -527,7 +530,7 @@ describe("create and close through a stub bd", () => {
 
   it("should return notFound when bd close names the id as not found", async () => {
     const { client } = await stubbed({ exitCode: 1, stderr: "Issue BU-gone not found\n" });
-    expect((await client.close("BU-gone")).kind).toBe("notFound");
+    expect((await client.close("BU-gone", "done: test")).kind).toBe("notFound");
   });
 });
 

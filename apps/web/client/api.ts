@@ -90,6 +90,7 @@ export interface BoardPayload {
   statuses: Status[];
   issues: StoredIssue[];
   rank: boolean;
+  closeReasonClasses: readonly string[];
   softWipLimit: Record<string, number>;
   refreshSeconds: number;
   asOf: string;
@@ -197,6 +198,8 @@ export const api = {
   issue: (ref: IssueRef) => call<IssuePayload>(issuePath(ref)),
   move: (ref: IssueRef, to: string, shown: string) =>
     post<MovePayload>(issuePath(ref, "/status"), { to, shown }),
+  close: (ref: IssueRef, shown: string, reason: string) =>
+    post<MovePayload>(issuePath(ref, "/close"), { shown, reason }),
   priority: (ref: IssueRef, priority: Priority, shown: string) =>
     post<{ id: string; priority: Priority }>(issuePath(ref, "/priority"), { priority, shown }),
   rank: (ref: IssueRef, shown: string, above?: IssueRef, below?: IssueRef) =>

@@ -149,10 +149,10 @@ export function register(on: On) {
     () => void pane.resume(),
     () => pane.storePath(),
   );
-  pane.onDelete = (issue, issues) => {
+  pane.onConfirmIssue = (issue, issues, close) => {
     void pane
       .suspend()
-      .then(() => confirm.open(issue, issues))
+      .then(() => confirm.open(issue, issues, pane.config.config.closeReasonClasses, close))
       .catch(() => undefined);
   };
   const binding: Binding = { stores, bandSettings, pane, tally, levels, sync, confirm };

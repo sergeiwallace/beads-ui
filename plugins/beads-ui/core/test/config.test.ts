@@ -71,6 +71,7 @@ describe("resolveConfig", () => {
         refreshSeconds: 10,
         backoffMaxSeconds: 300,
         softWipLimit: { in_progress: 5 },
+        closeReasonClasses: ["done", "superseded", "duplicate", "stale", "rejected"],
       },
       problems: [],
     });
@@ -94,6 +95,7 @@ soft_wip_limit = { in_progress = 3, review = 2 }
       refreshSeconds: 10,
       backoffMaxSeconds: 300,
       softWipLimit: { in_progress: 3, review: 2 },
+      closeReasonClasses: DEFAULT_CONFIG.closeReasonClasses,
     });
     expect(resolveConfig(text, "/elsewhere").config.idPolicy).toBe("fleet-slug");
     expect(resolveConfig(text, "/elsewhere").config.refreshSeconds).toBe(30);

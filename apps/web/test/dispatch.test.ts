@@ -151,7 +151,8 @@ beforeAll(async () => {
   await store.bd("update", ids.blocked, "--assignee", "worker@host-c");
   ids.orphan = await store.create("Blocked and unowned", { status: "blocked" });
   ids.open = await store.create("Open task");
-  ids.closed = await store.create("Done task", { status: "closed" });
+  ids.closed = await store.create("Done task");
+  await store.bd("close", ids.closed, "--reason", "done: test");
   env = await hostEnv();
   heldDir = join(env.configHome, "held");
   await resetHeld();
