@@ -43,6 +43,7 @@ async function seedBoard(page: Page, count = 5, withCards = false) {
         }))
       : [],
     rank: false,
+    closeReasonClasses: ["done"],
     softWipLimit: {},
     refreshSeconds: 600,
     problems: [],
