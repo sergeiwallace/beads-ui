@@ -50,7 +50,7 @@ test.describe("the Sprint view", () => {
     const closed = JSON.parse(
       await app.store.bd("create", "Sprint s0", "-t", "milestone", "--json"),
     ) as { id: string };
-    await app.store.bd("close", closed.id);
+    await app.store.bd("close", closed.id, "--reason", "done: test");
 
     await page.goto(`${app.url}sprints`);
     const picker = page.getByRole("navigation", { name: "Sprints" });

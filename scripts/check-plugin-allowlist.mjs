@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 
 const NOTE =
-  /^(\.\/\S+) (hooks|calls|env reads|env writes|surface modules|gating hook with \.catch|gating hook without \.catch): (.*)$/;
+  /^(\.\/\S+) (hooks|calls|env reads|env writes|surface modules|gating hook with \.catch|gating hook without \.catch|may register what it does not spell at): (.*)$/;
 const VIA = / \(via [\w$.]+\)$/;
 const DEFAULT_MATCHER = / \(default matcher key: [\w$]+(?:, [\w$]+)*\)$/;
 const ENGINE_CALL = /(?<![\w$])\$\.[A-Za-z_]/;

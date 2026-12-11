@@ -17,16 +17,24 @@ export interface TestStore {
     title: string,
     options?: { priority?: number; status?: string; rank?: string },
   ): Promise<string>;
-  show(
-    id: string,
-  ): Promise<{ status: string; priority: number; metadata?: Record<string, unknown> }>;
+  show(id: string): Promise<{
+    status: string;
+    priority: number;
+    metadata?: Record<string, unknown>;
+    close_reason?: string;
+  }>;
   remove(): Promise<void>;
 }
 
 export async function createStore(prefix = "web"): Promise<TestStore> {
   const dir = await mkdtemp(join(tmpdir(), "beads-ui-web-store-"));
-  const bd = async (...args: string[]) =>
-    (await exec("bd", args, { cwd: dir, encoding: "utf8", timeout: 60_000 })).stdout;
+  const bd = async (...args: string[]) => {
+    const withReason =
+      args[0] === "close" && !args.includes("--reason")
+        ? [...args, "--reason", "done: test"]
+        : args;
+    return (await exec("bd", withReason, { cwd: dir, encoding: "utf8", timeout: 60_000 })).stdout;
+  };
   await bd("init", "--non-interactive", "--skip-hooks", "-p", prefix);
   await recordCreatedStore(dir);
   return {
@@ -36,7 +44,10 @@ export async function createStore(prefix = "web"): Promise<TestStore> {
       const created = JSON.parse(
         await bd("create", title, "-p", String(options.priority ?? 2), "--json"),
       ) as { id: string };
-      if (options.status !== undefined) await bd("update", created.id, "--status", options.status);
+      if (options.status === "closed") await bd("close", created.id, "--reason", "done: test");
+      else if (options.status !== undefined) {
+        await bd("update", created.id, "--status", options.status);
+      }
       if (options.rank !== undefined) {
         await bd("update", created.id, `--metadata=${JSON.stringify({ rank: options.rank })}`);
       }
@@ -44,7 +55,7 @@ export async function createStore(prefix = "web"): Promise<TestStore> {
     },
     async show(id) {
       const [issue] = JSON.parse(await bd("show", id, "--json")) as [
-        { status: string; priority: number; metadata?: Record<string, unknown> },
+        Awaited<ReturnType<TestStore["show"]>>,
       ];
       return issue;
     },

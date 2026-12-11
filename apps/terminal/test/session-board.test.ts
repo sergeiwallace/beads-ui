@@ -62,6 +62,7 @@ describe("terminal session board", () => {
     await board.refresh("2026-11-15T01:00:00Z");
     await expect(board.move("BU-peer", "blocked")).rejects.toThrow("not on the board");
     await expect(board.move(issue.id, "invented")).rejects.toThrow("not a bd status");
+    await expect(board.move(issue.id, "closed")).rejects.toThrow("Close this task with a reason");
     expect(bd.update).not.toHaveBeenCalled();
   });
 });

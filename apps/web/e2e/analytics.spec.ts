@@ -20,7 +20,7 @@ test.describe("Analytics", () => {
   }) => {
     const done = await app.store.create("Shipped");
     await app.store.bd("update", done, "--status", "in_progress");
-    await app.store.bd("close", done);
+    await app.store.bd("close", done, "--reason", "done: test");
     const working = await app.store.create("Still going", { status: "in_progress" });
     await app.store.bd(
       "create",
@@ -66,7 +66,7 @@ test.describe("Analytics", () => {
     const dir = await mkdtemp(join(tmpdir(), "beads-ui-e2e-cost-"));
     try {
       const id = await app.store.create("Closed by a session");
-      await app.store.bd("close", id, "--session", "session-e2e");
+      await app.store.bd("close", id, "--reason", "done: test", "--session", "session-e2e");
       const attributes = (type?: string) => [
         { key: "session.id", value: { stringValue: "session-e2e" } },
         ...(type === undefined ? [] : [{ key: "type", value: { stringValue: type } }]),

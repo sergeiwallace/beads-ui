@@ -16,6 +16,7 @@ import {
   boardReadArgvs,
   boardView,
   CARD_FRAME_COLUMNS,
+  CLOSED_STATUS,
   COMMANDS,
   type Comment,
   clockStamp,
@@ -455,8 +456,8 @@ export class BeadsPane {
   private started = false;
   /** The person has opened the pane this session. */
   private asked = false;
-  /** The delete confirmation, wired by register.ts. */
-  onDelete: ((issue: Issue, issues: readonly Issue[]) => void) | undefined;
+  /** The close or delete confirmation, wired by register.ts. */
+  onConfirmIssue: ((issue: Issue, issues: readonly Issue[], close?: boolean) => void) | undefined;
   /**
    * A write succeeded in the store at the directory given: the band redraws its counts once more
    * (T-1B.5) and the store publishes (T-2B.6); wired by register.ts.
@@ -1149,6 +1150,10 @@ export class BeadsPane {
       return;
     }
     const issue = this.board.issues.find((candidate) => candidate.id === id);
+    if (to === CLOSED_STATUS && issue !== undefined) {
+      this.onConfirmIssue?.(issue, [], true);
+      return;
+    }
     const from = issue?.status ?? "";
     this.notice = undefined;
     this.undo = undefined;
@@ -1799,6 +1804,10 @@ export class BeadsPane {
     const detail = this.detail;
     if (detail === undefined) return;
     const parsed = parseFieldEdit(field, text);
+    if (parsed.ok && parsed.value.field === "status" && parsed.value.value === CLOSED_STATUS) {
+      if (detail.issue.status !== CLOSED_STATUS) this.onConfirmIssue?.(detail.issue, [], true);
+      return;
+    }
     const argv = parsed.ok ? editArgv(detail.issue, parsed.value) : parsed;
     if (!argv.ok) {
       this.detailError = argv.error.message;
@@ -1875,7 +1884,7 @@ export class BeadsPane {
     }
     this.undo = undefined;
     this.clearHint();
-    this.onDelete?.(issue, this.board.issues);
+    this.onConfirmIssue?.(issue, this.board.issues);
   }
 
   /**

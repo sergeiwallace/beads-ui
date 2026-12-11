@@ -161,7 +161,7 @@ describe("GET /api/analytics (T-3.3)", () => {
   it("should draw every chart from bd history --events", async () => {
     const done = await store.create("Done work");
     await store.bd("update", done, "--status", "in_progress");
-    await store.bd("close", done);
+    await store.bd("close", done, "--reason", "done: test");
     const working = await store.create("Working", { status: "in_progress" });
     const sprintStart = day(-3);
     await created(
@@ -174,7 +174,7 @@ describe("GET /api/analytics (T-3.3)", () => {
     );
     const member = await store.create("Sprint member");
     await store.bd("update", member, "--add-label", "sprint:s1");
-    await store.bd("close", member);
+    await store.bd("close", member, "--reason", "done: test");
     await store.bd("update", await store.create("Open member"), "--add-label", "sprint:s1");
 
     const reply = await get("/api/analytics?weeks=2");
@@ -342,9 +342,9 @@ describe("GET /api/analytics (T-3.3)", () => {
 
     it("should show cost and tokens for each issue closed with a session id", async () => {
       const id = await store.create("Closed by a session");
-      await store.bd("close", id, "--session", "session-cost-1");
+      await store.bd("close", id, "--reason", "done: test", "--session", "session-cost-1");
       const plain = await store.create("Closed by hand");
-      await store.bd("close", plain);
+      await store.bd("close", plain, "--reason", "done: test");
       await writeFile(join(exportDir, "metrics.jsonl"), `${otlp("session-cost-1", 0.42, 1234)}\n`);
       await configure(`[analytics]\ncost_export = "${join(exportDir, "metrics.jsonl")}"\n`);
 
@@ -526,6 +526,29 @@ describe("GET /api/sessions (T-3.4)", () => {
 });
 
 describe("a status move on a task the queue holds a lease on (T-3.4)", () => {
+  it("should send no close to the queue when the task has a lease", async () => {
+    const id = await store.create("Leased close");
+    queue.tasks = [
+      {
+        repo: "demo",
+        task_id: id,
+        status: "open",
+        queue_state: "assigned",
+        owner_session: "host-a/s",
+      },
+    ];
+    await configure(`[queue]\nurl = "${queue.url}"\nrepo = "demo"\n`);
+
+    const reply = await post(`/api/issues/${id}/close`, { shown: "open", reason: "done: test" });
+    expect(reply.status).toBe(409);
+    expect(reply.body.error).toMatchObject({
+      kind: "handoff-required",
+      message: expect.stringContaining("host-a/s"),
+    });
+    expect(queue.requests).toEqual([]);
+    expect((await store.show(id)).status).toBe("open");
+  });
+
   it("should write through POST /api/queue/tasks/{repo}/{task_id}/status and leave bd unwritten", async () => {
     const id = await store.create("Leased");
     queue.tasks = [

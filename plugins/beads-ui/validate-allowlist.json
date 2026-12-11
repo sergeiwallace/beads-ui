@@ -56,7 +56,8 @@
         "ui.close{id=beads|beads-confirm}",
         "ui.focus{requestId=beads}"
       ],
-      "gating hook without .catch": []
+      "gating hook without .catch": [],
+      "may register what it does not spell at": ["$.command.register"]
     }
   }
 }

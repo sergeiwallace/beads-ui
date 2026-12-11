@@ -40,6 +40,42 @@ const mcp = (path: string, body: unknown, token: string | null = mcpToken): Prom
     body: JSON.stringify(body),
   });
 
+describe("task close reasons", () => {
+  it("should refuse missing, incomplete and unknown reasons and name the default classes", async () => {
+    const id = await store.create("Keep open without a close reason");
+    for (const body of [{}, { reason: "done: " }, { reason: "unknown: test" }]) {
+      const reply = await mcp(`issues/${id}/close`, body);
+      expect(reply.status).toBe(400);
+      expect(reply.text).toContain("done, superseded, duplicate, stale, rejected");
+    }
+    expect((await store.show(id)).status).toBe("open");
+  });
+
+  it("should use the configured classes for board reads and close validation", async () => {
+    const config = await readFile(env.configFile, "utf8");
+    const id = await store.create("Use the configured close classes");
+    await env.write(`${config}\n[close_reasons]\nclasses = ["stale"]\n`);
+    try {
+      const board = await send(server, "/api/mcp/v1/board", {
+        headers: { authorization: `Bearer ${mcpToken}` },
+      });
+      expect(board.status).toBe(200);
+      expect(board.json()).toMatchObject({ closeReasonClasses: ["stale"] });
+      const refused = await mcp(`issues/${id}/close`, { reason: "done: test" });
+      expect(refused.status).toBe(400);
+      expect(refused.text).toContain("Valid classes are stale.");
+      const accepted = await mcp(`issues/${id}/close`, { reason: "stale: test reason" });
+      expect(accepted.status, accepted.text).toBe(200);
+      expect(await store.show(id)).toMatchObject({
+        status: "closed",
+        close_reason: "stale: test reason",
+      });
+    } finally {
+      await env.write(config);
+    }
+  });
+});
+
 const listed = async (owner: string) =>
   (
     (

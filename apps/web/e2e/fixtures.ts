@@ -112,7 +112,7 @@ export async function columnIds(page: Page, status: string) {
  * store: an embedded store runs one bd process at a time, so a polling spec would queue its own
  * reads in front of the write it is waiting for.
  */
-export const written = (page: Page, id: string, kind: "status" | "priority" | "rank") =>
+export const written = (page: Page, id: string, kind: "status" | "priority" | "rank" | "close") =>
   page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&

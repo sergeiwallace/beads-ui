@@ -66,7 +66,12 @@ describe("parseToml", () => {
 describe("resolveConfig", () => {
   test("should use the design's defaults when no file exists", () => {
     expect(resolveConfig(undefined, "/work")).toEqual({
-      config: { idPolicy: "auto", refreshSeconds: 10, softWipLimit: { in_progress: 5 } },
+      config: {
+        idPolicy: "auto",
+        refreshSeconds: 10,
+        softWipLimit: { in_progress: 5 },
+        closeReasonClasses: ["done", "superseded", "duplicate", "stale", "rejected"],
+      },
       problems: [],
     });
   });
@@ -88,6 +93,7 @@ soft_wip_limit = { in_progress = 3, review = 2 }
       idPolicy: "off",
       refreshSeconds: 10,
       softWipLimit: { in_progress: 3, review: 2 },
+      closeReasonClasses: DEFAULT_CONFIG.closeReasonClasses,
     });
     expect(resolveConfig(text, "/elsewhere").config.idPolicy).toBe("fleet-slug");
     expect(resolveConfig(text, "/elsewhere").config.refreshSeconds).toBe(30);

@@ -8,6 +8,12 @@ documentation.
 
 ## [Unreleased]
 
+### Changed
+
+- `beads_close` now requires a `reason` such as `done: verified the fix`. The web close API
+  returns HTTP 400 with the configured reason classes when the reason is missing or invalid.
+  The web board asks for a class and explanation before closing a card.
+
 ## [0.26.5]
 
 ### Fixed

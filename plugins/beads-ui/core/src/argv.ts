@@ -219,8 +219,8 @@ export function moveArgv(id: string, to: string, shown: string): BdArgv {
   ];
 }
 
-export function closeArgv(id: string): BdArgv {
-  return ["bd", "close", issueIdArg(id), "--json"];
+export function closeArgv(id: string, reason: string): BdArgv {
+  return ["bd", "close", issueIdArg(id), "--reason", reason, "--json"];
 }
 
 export function reopenArgv(id: string): BdArgv {

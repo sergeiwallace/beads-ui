@@ -44,6 +44,11 @@ export {
   timelineReadArgvs,
   whereArgv,
 } from "./argv.js";
+export {
+  closeReasonHelp,
+  DEFAULT_CLOSE_REASON_CLASSES,
+  validCloseReason,
+} from "./close-reason.js";
 export type {
   Column,
   ColumnOptions,

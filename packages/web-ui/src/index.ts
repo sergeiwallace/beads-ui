@@ -4,6 +4,7 @@ export type { BacklogProps } from "./Backlog.tsx";
 export { Backlog } from "./Backlog.tsx";
 export type { BoardProps } from "./Board.tsx";
 export { Board, dropOutcome } from "./Board.tsx";
+export { CloseIssueDialog } from "./CloseIssueDialog.tsx";
 export type { CommandPaletteProps, PaletteCommand } from "./CommandPalette.tsx";
 export { CommandPalette, isPaletteChord, usePaletteChord } from "./CommandPalette.tsx";
 export type { PromptComposerProps } from "./composer/PromptComposer.tsx";

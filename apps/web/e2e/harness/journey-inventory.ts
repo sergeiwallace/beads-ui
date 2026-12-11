@@ -27,6 +27,7 @@ export const SPEC_TITLES: readonly (readonly [string, string])[] = [
     "should show a conflict toast and keep the store's value when the status changed elsewhere",
   ],
   ["board.spec.ts", "should render one column per bd status, grouped by category in bd's order"],
+  ["board.spec.ts", "should collect a class and reason before closing a card"],
   [
     "board.spec.ts",
     "should write the status with a guarded update when a card is dropped on a column",
@@ -283,6 +284,9 @@ export const inventory: readonly JourneyInventoryRow[] = [
     journey("move-a-card-by-menu"),
     ["statusRoute"],
   ),
+  row("mutation-close", "mutation:POST /api/issues/:id/close", ["mutation"], probe("health"), [
+    "closeRoute",
+  ]),
   row(
     "mutation-priority",
     "mutation:POST /api/issues/:id/priority",

@@ -74,6 +74,24 @@ afterAll(async () => {
 });
 
 describe("the server's address and routes", () => {
+  it("should require a reason on both close paths and refuse a close from a stale card", async () => {
+    const id = await store.create("Close from the browser");
+    const close = `/api/issues/${id}/close`;
+    const status = `/api/issues/${id}/status`;
+    for (const reply of [
+      await post(close, { shown: "open" }),
+      await post(status, { to: "closed", shown: "open" }),
+    ]) {
+      expect(reply.status).toBe(400);
+      expect(reply.body.error.message).toContain("done, superseded, duplicate, stale, rejected");
+    }
+    const stale = await post(close, { shown: "in_progress", reason: "done: test" });
+    expect(stale.status).toBe(409);
+    expect((await store.show(id)).status).toBe("open");
+    expect((await post(close, { shown: "open", reason: "done: test" })).status).toBe(200);
+    expect(await store.show(id)).toMatchObject({ status: "closed", close_reason: "done: test" });
+  });
+
   it("should listen on 127.0.0.1 and nowhere else", () => {
     expect(server.server.address()).toMatchObject({ address: LOOPBACK });
     expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);

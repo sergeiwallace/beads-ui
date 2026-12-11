@@ -3,8 +3,10 @@ import {
   type BoardState,
   backlogView,
   boardView,
+  CLOSED_STATUS,
   clockStamp,
   commandById,
+  DEFAULT_CLOSE_REASON_CLASSES,
   decodeQueueFilters,
   EMPTY_FILTER_STATE,
   INITIAL_BOARD_STATE,
@@ -26,6 +28,7 @@ import {
   Analytics,
   Backlog,
   Board,
+  CloseIssueDialog,
   CommandPalette,
   dropIndex,
   HeldDetail,
@@ -223,6 +226,11 @@ function useBoard(store: string | undefined) {
   const [state, dispatch] = useReducer(reduceBoard, INITIAL_BOARD_STATE);
   const [meta, setMeta] = useState<Meta | undefined>(undefined);
   const [reads, setReads] = useState<StoreRead[]>([]);
+  const [closing, setClosing] = useState<{
+    issue: Issue;
+    ref: IssueRef;
+    store: string | undefined;
+  }>();
   const notify = useNotify();
   const latest = useRef<BoardState>(state);
   latest.current = state;
@@ -308,15 +316,28 @@ function useBoard(store: string | undefined) {
     notify(failedStale(event) ? "conflict" : "error", title, reason ?? line ?? title);
   };
 
-  const move = (id: string, to: string) => {
+  const move = (
+    id: string,
+    to: string,
+    close?: { ref: IssueRef; shown: string; reason: string },
+  ) => {
     const plan = planMove(latest.current, id, to);
     if (!plan.ok) {
       if (plan.error.kind !== "same-status") notify("error", "Not moved", plan.error.message);
       return;
     }
-    const shown = latest.current.issues.find((issue) => issue.id === id)?.status ?? "";
+    const issue = latest.current.issues.find((candidate) => candidate.id === id);
+    if (issue === undefined) return;
+    if (to === CLOSED_STATUS && close === undefined) {
+      setClosing({ issue, ref: refOf(id), store });
+      return;
+    }
     send(plan.value.event);
-    api.move(refOf(id), to, shown).then(
+    const write =
+      close === undefined
+        ? api.move(refOf(id), to, issue.status)
+        : api.close(close.ref, close.shown, close.reason);
+    write.then(
       (moved) => {
         send({ type: "move-succeeded", id });
         if (moved.via === "queue") {
@@ -470,6 +491,18 @@ function useBoard(store: string | undefined) {
     edits,
     refOf,
     move,
+    closing: closing?.store === store ? closing : undefined,
+    cancelClose: () => setClosing(undefined),
+    confirmClose: (reason: string) => {
+      setClosing(undefined);
+      if (closing !== undefined && closing.store === store) {
+        move(closing.issue.id, CLOSED_STATUS, {
+          ref: closing.ref,
+          shown: closing.issue.status,
+          reason,
+        });
+      }
+    },
     reorder,
     stepList,
     dropList,
@@ -666,6 +699,9 @@ export function App() {
     edits,
     refOf,
     move,
+    closing,
+    cancelClose,
+    confirmClose,
     reorder,
     stepList,
     dropList,
@@ -1271,6 +1307,14 @@ export function App() {
           </>
         )}
       </main>
+      {closing !== undefined && (
+        <CloseIssueDialog
+          label={closing.issue.displayId ?? closing.ref.id}
+          classes={meta?.closeReasonClasses ?? DEFAULT_CLOSE_REASON_CLASSES}
+          onCancel={cancelClose}
+          onConfirm={confirmClose}
+        />
+      )}
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
