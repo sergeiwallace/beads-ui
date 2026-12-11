@@ -5,11 +5,14 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type ConfigEnv, DEFAULT_PORT, LOOPBACK, readWebConfig } from "./config.ts";
+import { BUILD_HEADER, HEALTH_PATH } from "./portal.ts";
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The unit `install-service` writes; one per user, so a second install rewrites it. */
 export const UNIT_NAME = "beads-ui-web.service";
+const UPDATE_UNIT = "beads-ui-web-update.service";
+const UPDATE_TIMER = "beads-ui-web-update.timer";
 export const UNIT_TEMPLATE = join(APP_DIR, "service", "beads-ui-web.service.in");
 const BIN = join(APP_DIR, "bin", "beads-ui-web.mjs");
 
@@ -20,8 +23,6 @@ export const SERVICE_USAGE = `       beads-ui-web install-service [--port <n>] [
                         with --enable, also enable and start (or restart) it and wait until its
                         /healthz answers 200`;
 
-/** The credential-free health route: `/api/health` takes a browser session, so a probe cannot. */
-const HEALTH_PATH = "/healthz";
 const JOURNAL = `journalctl --user -u ${UNIT_NAME}`;
 
 /** The environment the server reads its settings by; each set one is written into the unit. */
@@ -153,11 +154,11 @@ const PROBE_REQUEST_MIN_MS = 1000;
  * only the few milliseconds left before the deadline, be cut off before the server answered, and
  * report an abort in place of the answer it was about to give.
  */
-async function probe(
+export async function probe(
   url: string,
   timeoutSeconds: number,
   intervalSeconds: number,
-): Promise<{ ok: true; body: string } | { ok: false; last: string }> {
+): Promise<{ ok: true; body: string; build: string | null } | { ok: false; last: string }> {
   const deadline = Date.now() + timeoutSeconds * 1000;
   let last = "no probe ran";
   for (;;) {
@@ -165,10 +166,12 @@ async function probe(
     if (left <= 0) return { ok: false, last };
     try {
       const response = await fetch(url, {
+        redirect: "error",
         signal: AbortSignal.timeout(Math.max(left, PROBE_REQUEST_MIN_MS)),
       });
       const body = (await response.text()).trim();
-      if (response.status === 200) return { ok: true, body };
+      if (response.status === 200)
+        return { ok: true, body, build: response.headers.get(BUILD_HEADER) };
       last = `HTTP ${response.status} ${body.slice(0, 200)}`.trim();
     } catch (error) {
       const cause = (error as { cause?: { code?: string; message?: string } }).cause;
@@ -178,6 +181,21 @@ async function probe(
     if (wait <= 0) return { ok: false, last };
     await new Promise((resolve) => setTimeout(resolve, wait));
   }
+}
+
+async function writeUnit(target: string, text: string): Promise<void> {
+  const previous = await readFile(target, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (previous !== text) {
+    const temporary = `${target}.tmp-${process.pid}`;
+    await writeFile(temporary, text, { mode: 0o644, flag: "wx" });
+    await rename(temporary, target);
+  }
+  process.stdout.write(
+    `${previous === undefined ? "wrote" : previous === text ? "kept" : "rewrote"} ${target}:\n\n${text}\n`,
+  );
 }
 
 /**
@@ -238,28 +256,30 @@ export async function installServiceMain(
       const value = processEnv[name];
       if (value !== undefined && value !== "") environment[name] = value;
     }
-    const unit = renderUnit(await readFile(UNIT_TEMPLATE, "utf8"), {
+    const inputs: UnitInputs = {
       workingDirectory: cwd,
       node: process.execPath,
       bin: BIN,
       port,
       path: [...new Set(dirs)].join(delimiter),
       environment,
-    });
+    };
     await mkdir(dirname(target), { recursive: true });
-    const previous = await readFile(target, "utf8").catch(() => undefined);
-    const temporary = `${target}.tmp-${process.pid}`;
-    await writeFile(temporary, unit, { mode: 0o644 });
-    await rename(temporary, target);
-    process.stdout.write(
-      `${previous === undefined ? "wrote" : previous === unit ? "kept" : "rewrote"} ${target}:\n\n${unit}\n`,
-    );
+    await writeUnit(target, renderUnit(await readFile(UNIT_TEMPLATE, "utf8"), inputs));
+    for (const name of [UPDATE_UNIT, UPDATE_TIMER]) {
+      const template = await readFile(join(dirname(UNIT_TEMPLATE), `${name}.in`), "utf8");
+      await writeUnit(join(dirname(target), name), renderUnit(template, inputs));
+    }
     const reload = await run("systemctl", ["--user", "daemon-reload"], processEnv);
     if (reload !== undefined) {
       process.stderr.write(
         `beads-ui web: the unit is written, but systemctl --user daemon-reload failed: ${reload}\n`,
       );
       return 1;
+    }
+    const timer = await run("systemctl", ["--user", "enable", "--now", UPDATE_TIMER], processEnv);
+    if (timer !== undefined) {
+      throw new InstallRefused(`systemctl --user enable --now ${UPDATE_TIMER} failed: ${timer}`);
     }
     const user = userInfo().username;
     const lingering = await access(join("/var/lib/systemd/linger", user)).then(

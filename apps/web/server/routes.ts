@@ -8,11 +8,13 @@ import {
   type RandomSource,
   readRank,
   type Status,
+  startsAtOf,
   validCloseReason,
 } from "@beads-ui/core";
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
 import type { Allowlist, AllowlistHealth } from "./allowlist.ts";
 import type { Caller } from "./auth.ts";
+import { CONCURRENT_STORES, inTurn } from "./concurrency.ts";
 import type { WebConfig } from "./config.ts";
 import { DISPATCH_ROUTES } from "./dispatch.ts";
 import type { DispatchLadder } from "./dispatch-ladder.ts";
@@ -20,8 +22,10 @@ import type { DispatchService } from "./dispatch-service.ts";
 import { listRankRoute, ownerRoute, ownersRoute, sprintRoute } from "./edits.ts";
 import type { HeadsFeed } from "./heads-feed.ts";
 import { heldItemRoute } from "./held-detail.ts";
+import { hostedStatusRoute } from "./hosted-status.ts";
 import { MCP_ROUTES } from "./mcp.ts";
 import { handoffRoute } from "./owner-handoff.ts";
+import { projectsRoute } from "./projects.ts";
 import { queueViewRoute } from "./queue-view.ts";
 import { RECEIVER_ROUTES } from "./receiver-api.ts";
 import type { OpenStore, StoreRegistry } from "./registry.ts";
@@ -49,7 +53,6 @@ export interface ApiContext {
   dispatches: DispatchService;
   /** How a written dispatch reaches its session (D-6, D-7, D-10). */
   ladder: DispatchLadder;
-  /** The change feed: a store's board read is kept until its Dolt head moves (D-13). */
   feed?: HeadsFeed<StoreBoard>;
   random: RandomSource;
   /** An ISO stamp for "as of". */
@@ -83,7 +86,8 @@ export type ApiErrorKind =
   | "store-closed"
   | "handoff-required"
   | "owner-unknown"
-  | "not-held";
+  | "not-held"
+  | "several-stores";
 
 /** Every error body is `{ error: ApiError }`; `source` names what failed (`bd list`, a field). */
 export interface ApiError {
@@ -95,6 +99,7 @@ export interface ApiError {
   retry?: boolean;
   /** The store a failed read of one issue addressed, so the page can name it at once. */
   repository?: string;
+  repositories?: string[];
 }
 
 /**
@@ -129,6 +134,7 @@ const STATUS_BY_KIND: Readonly<Record<ApiErrorKind, number>> = {
   "handoff-required": 409,
   "owner-unknown": 409,
   "not-held": 409,
+  "several-stores": 409,
 };
 
 export function failure(error: ApiError): ApiReply {
@@ -224,40 +230,59 @@ export async function storeOf(
 
 export const isStore = (value: OpenStore | ApiReply): value is OpenStore => "bd" in value;
 
-/** The stores read at once by the all-stores view; each store still runs one bd at a time. */
-const CONCURRENT_STORES = 4;
-
-async function inTurn<T>(tasks: readonly (() => Promise<T>)[], limit: number): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      const task = tasks[i];
-      if (task !== undefined) results[i] = await task();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
-  return results;
-}
-
 export type StoreBoard =
   | { repository: string; ok: true; statuses: Status[]; issues: Issue[] }
-  | { repository: string; ok: false; reply: ApiReply };
+  | { repository: string; ok: false; failedRead: "statuses" | "issues"; reply: ApiReply };
 
 export async function readStoreBoard(store: OpenStore): Promise<StoreBoard> {
   const statuses = await store.bd.statuses();
   if (statuses.kind !== "ok") {
-    return { repository: store.repository, ok: false, reply: bdFailure("bd statuses", statuses) };
+    return {
+      repository: store.repository,
+      ok: false,
+      failedRead: "statuses",
+      reply: bdFailure("bd statuses", statuses),
+    };
   }
   const issues = await store.bd.board();
   if (issues.kind !== "ok") {
-    return { repository: store.repository, ok: false, reply: bdFailure("bd list", issues) };
+    return {
+      repository: store.repository,
+      ok: false,
+      failedRead: "issues",
+      reply: bdFailure("bd list", issues),
+    };
   }
   return { repository: store.repository, ok: true, statuses: statuses.value, issues: issues.value };
 }
 
 const errorOf = (reply: ApiReply): ApiError => (reply.body as { error: ApiError }).error;
+
+function listIssue(issue: Issue): Issue {
+  const {
+    description: _description,
+    design: _design,
+    acceptanceCriteria: _acceptanceCriteria,
+    notes: _notes,
+    dependencies: _dependencies,
+    owner: _owner,
+    estimatedMinutes: _estimatedMinutes,
+    deferUntil: _deferUntil,
+    startedAt: _startedAt,
+    closedAt: _closedAt,
+    closedBySession: _closedBySession,
+    leaseExpiresAt: _leaseExpiresAt,
+    heartbeatAt: _heartbeatAt,
+    metadata,
+    ...row
+  } = issue;
+  const startsAt = startsAtOf(issue);
+  return {
+    ...row,
+    dependencies: [],
+    metadata: { [RANK_KEY]: metadata[RANK_KEY], "sprint.starts_at": startsAt },
+  };
+}
 
 /**
  * The Board's and the Backlog's read: the store `?store=` names, or every open store, each issue
@@ -266,6 +291,7 @@ const errorOf = (reply: ApiReply): ApiError => (reply.body as { error: ApiError 
  */
 async function boardRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
   const config = await context.config();
+  const list = request.query.get("view") === "list";
   const named = request.query.get(STORE_PARAM);
   const open = await context.stores.open();
   let stores = open;
@@ -275,7 +301,7 @@ async function boardRoute(request: ApiRequest, context: ApiContext): Promise<Api
     stores = [chosen];
   }
   const boards = await inTurn(
-    stores.map((store) => () => context.feed?.read(store) ?? readStoreBoard(store)),
+    stores.map((store) => () => context.feed?.read(store, list) ?? readStoreBoard(store)),
     CONCURRENT_STORES,
   );
   const reads = boards.map((board) =>
@@ -297,7 +323,9 @@ async function boardRoute(request: ApiRequest, context: ApiContext): Promise<Api
     for (const status of board.statuses) {
       if (!statuses.some((known) => known.name === status.name)) statuses.push(status);
     }
-    for (const issue of board.issues) issues.push({ ...issue, repository: board.repository });
+    for (const issue of board.issues) {
+      issues.push({ ...(list ? listIssue(issue) : issue), repository: board.repository });
+    }
   }
   const [one] = stores;
   return {
@@ -343,17 +371,58 @@ async function healthRoute(_request: ApiRequest, context: ApiContext): Promise<A
   };
 }
 
+interface ShownIn {
+  store: OpenStore;
+  shown: BdResult<Issue>;
+}
+
+async function shownIssue(
+  request: ApiRequest,
+  context: ApiContext,
+  id: string,
+): Promise<ShownIn | ApiReply> {
+  const named = request.query.get(STORE_PARAM);
+  const open = named === null || named === "" ? await context.stores.open() : [];
+  if (open.length < 2) {
+    const store = await storeOf(request, context);
+    if (!isStore(store)) return store;
+    return { store, shown: await store.bd.show(id) };
+  }
+  const reads = await inTurn(
+    open.map((store) => async () => ({ store, shown: await store.bd.show(id) })),
+    CONCURRENT_STORES,
+  );
+  const holders = reads.filter((read) => read.shown.kind === "ok");
+  const [only] = holders;
+  if (holders.length === 1 && only !== undefined) return only;
+  if (holders.length > 1) {
+    return failure({
+      kind: "several-stores",
+      source: STORE_PARAM,
+      message: `${id} is in ${holders.length} open stores: name one with ?${STORE_PARAM}=<repository>`,
+      repositories: holders.map((read) => read.store.repository),
+    });
+  }
+  const failed = reads.find((read) => read.shown.kind !== "notFound");
+  if (failed !== undefined) return failed;
+  return failure({
+    kind: "not-found",
+    source: "bd show",
+    message: `no open store on this host holds ${id}`,
+  });
+}
+
 async function issueRoute(request: ApiRequest, context: ApiContext): Promise<ApiReply> {
   const id = request.params.id ?? "";
-  const store = await storeOf(request, context);
-  if (!isStore(store)) return store;
-  let shown: BdResult<Issue>;
+  let found: ShownIn | ApiReply;
   try {
-    shown = await store.bd.show(id);
+    found = await shownIssue(request, context, id);
   } catch (error) {
     if (error instanceof RangeError) return invalid(error.message);
     throw error;
   }
+  if (!("shown" in found)) return found;
+  const { store, shown } = found;
   const { repository } = store;
   if (shown.kind !== "ok") {
     const reply = bdFailure("bd show", shown);
@@ -652,6 +721,7 @@ const MCP_TASK_ROUTES: readonly Route[] = [
 export const ROUTES: readonly Route[] = [
   { method: "GET", path: "/api/board", handle: boardRoute },
   { method: "GET", path: "/api/health", handle: healthRoute },
+  { method: "GET", path: "/api/projects", handle: projectsRoute },
   { method: "GET", path: "/api/issues/:id", handle: issueRoute },
   { method: "POST", path: "/api/issues/:id/status", handle: statusRoute },
   { method: "POST", path: "/api/issues/:id/close", handle: closeRoute },
@@ -660,6 +730,7 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", path: "/api/roadmap", handle: roadmapRoute },
   { method: "GET", path: "/api/analytics", handle: analyticsRoute },
   { method: "GET", path: "/api/sessions", handle: sessionsRoute },
+  { method: "GET", path: "/api/hosted-status", handle: hostedStatusRoute },
   { method: "POST", path: "/api/issues/:id/sprint", handle: sprintRoute },
   { method: "POST", path: "/api/issues/:id/owner", handle: ownerRoute },
   { method: "GET", path: "/api/handoff", handle: handoffRoute },

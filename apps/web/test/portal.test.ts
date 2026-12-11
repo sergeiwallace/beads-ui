@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../server/server.ts";
-import { type HostEnv, hostConfig, hostEnv, repoName, send, signIn } from "./auth-env.ts";
+import { type HostEnv, hostConfig, hostEnv, repoName, send } from "./auth-env.ts";
 import { createStore, type TestStore } from "./store.ts";
 
 const SHELL =
@@ -15,7 +15,6 @@ let store: TestStore;
 let host: HostEnv;
 let clientDir: string;
 let server: RunningServer;
-let cookie: string;
 
 const config = (extra?: string) =>
   hostConfig({
@@ -38,7 +37,6 @@ beforeAll(async () => {
     configEnv: host.configEnv,
     feedIntervalMs: 1_000,
   });
-  cookie = await signIn(server);
 });
 
 afterAll(async () => {
@@ -48,8 +46,7 @@ afterAll(async () => {
   if (clientDir !== undefined) await rm(clientDir, { recursive: true });
 });
 
-const get = (path: string, headers: Record<string, string> = { cookie }) =>
-  send(server, path, { headers });
+const get = (path: string, headers: Record<string, string> = {}) => send(server, path, { headers });
 
 describe("the base path", () => {
   it("should serve every asset and API route under /beads, as it does with the prefix stripped", async () => {
@@ -84,20 +81,10 @@ describe("the base path", () => {
     expect(reply.headers["content-type"]).toMatch(/^application\/json/);
     expect(reply.text).not.toContain("<base");
   });
-
-  it("should sign in through a link under the base path and scope the session cookie to it", async () => {
-    const { path } = server.auth.mintCode();
-    expect(path.startsWith("/beads/api/auth/")).toBe(true);
-    const reply = await send(server, path, { headers: { "sec-fetch-site": "none" } });
-    expect(reply.status).toBe(303);
-    expect(reply.headers.location).toBe("/beads/");
-    const set = String(reply.headers["set-cookie"]);
-    expect(set).toContain("Path=/beads/;");
-  });
 });
 
 describe("/healthz", () => {
-  it("should answer 200 without a session while the stores and allowlist read, naming no store or count", async () => {
+  it("should answer 200 without credentials while the stores and allowlist read, naming no store or count", async () => {
     for (const path of ["/healthz", "/beads/healthz"]) {
       const reply = await send(server, path);
       expect(reply.status, path).toBe(200);
@@ -136,13 +123,6 @@ describe("/healthz", () => {
     expect(reply.status).toBe(403);
     expect(reply.text).not.toContain('"ok"');
   });
-
-  it("should not shadow /healthz with the shell, nor open any other path without a session", async () => {
-    const shell = await send(server, "/beads/backlog");
-    expect(shell.status).toBe(401);
-    const api = await send(server, "/beads/api/board");
-    expect(api.status).toBe(401);
-  });
 });
 
 describe("the shell's headers", () => {
@@ -154,8 +134,12 @@ describe("the shell's headers", () => {
   });
 
   it("should send the same header set on an API reply and on /healthz", async () => {
-    for (const reply of [await get("/beads/api/board"), await send(server, "/healthz")]) {
-      expect(reply.headers["cache-control"]).toBe("no-store");
+    const replies = {
+      "private, no-cache": await get("/beads/api/board"),
+      "no-store": await send(server, "/healthz"),
+    };
+    for (const [cacheControl, reply] of Object.entries(replies)) {
+      expect(reply.headers["cache-control"]).toBe(cacheControl);
       expect(reply.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
       expect(reply.headers["x-content-type-options"]).toBe("nosniff");
     }

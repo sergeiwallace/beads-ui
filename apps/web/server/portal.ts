@@ -16,6 +16,7 @@ export const MEMBER_HEADERS: Readonly<Record<string, string>> = {
 
 /** The member's health route, answered on the upstream, unprefixed, without a session. */
 export const HEALTH_PATH = "/healthz";
+export const BUILD_HEADER = "x-beads-ui-build";
 
 /** Sets the member header set on a response before anything writes its head. */
 export function setMemberHeaders(response: ServerResponse): void {

@@ -39,6 +39,11 @@ export interface BeadsUiConfig {
   closeReasonClasses: readonly string[];
   idPolicy: IdPolicy;
   refreshSeconds: number;
+  /**
+   * The longest the pane waits between its own reads of the store while a live host refresher
+   * cannot serve it: the spacing doubles from `refreshSeconds` up to this.
+   */
+  backoffMaxSeconds: number;
   softWipLimit: Readonly<Record<string, number>>;
 }
 
@@ -51,6 +56,7 @@ export const DEFAULT_CONFIG: BeadsUiConfig = {
   closeReasonClasses: DEFAULT_CLOSE_REASON_CLASSES,
   idPolicy: DEFAULT_ID_POLICY,
   refreshSeconds: 10,
+  backoffMaxSeconds: 300,
   softWipLimit: { in_progress: 5 },
 };
 
@@ -338,6 +344,24 @@ export function resolveConfig(text: string | undefined, storePath: string): Reso
     } else {
       config.refreshSeconds = seconds;
     }
+  }
+  if (store?.backoff_max_seconds !== undefined) {
+    const seconds = store.backoff_max_seconds;
+    if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1) {
+      problems.push(
+        `backoff_max_seconds must be a whole number of seconds; using ${DEFAULT_CONFIG.backoffMaxSeconds}`,
+      );
+    } else {
+      config.backoffMaxSeconds = seconds;
+    }
+  }
+  if (config.backoffMaxSeconds < config.refreshSeconds) {
+    if (store?.backoff_max_seconds !== undefined) {
+      problems.push(
+        `backoff_max_seconds ${config.backoffMaxSeconds} is below refresh_seconds; using ${config.refreshSeconds}`,
+      );
+    }
+    config.backoffMaxSeconds = config.refreshSeconds;
   }
   const views = parsed.value.views;
   const limits = isTable(views) ? views.soft_wip_limit : undefined;

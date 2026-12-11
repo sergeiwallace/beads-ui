@@ -74,7 +74,7 @@ test.describe("Issue detail", () => {
     const id = await app.store.create("Owner from detail");
     await page.goto(`${app.url}issues/${id}`);
 
-    const picker = page.getByRole("button", { name: /Owner of .*: none/ });
+    const picker = page.getByRole("button", { name: /^Unassigned\. Change owner of / });
     await (isMobile ? picker.tap() : picker.click());
     const item = page.getByRole("menuitem", { name: "session-a" });
     const write = page.waitForResponse(
@@ -85,7 +85,7 @@ test.describe("Issue detail", () => {
     await (isMobile ? item.tap() : item.click());
 
     expect((await write).status()).toBe(200);
-    await expect(page.getByRole("button", { name: /Owner of .*: session-a/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^session-a\. Change owner of / })).toBeVisible();
     const [shown] = JSON.parse(await app.store.bd("show", id, "--json")) as [{ assignee?: string }];
     expect(shown.assignee).toBe("session-a");
   });
@@ -169,7 +169,6 @@ test.describe("held item detail", () => {
   test("should render a held item's full Markdown body with its option card above it", async ({
     app,
     page,
-    configHome,
   }) => {
     const dir = await mkdtemp(join(tmpdir(), "beads-ui-e2e-held-"));
     try {
@@ -223,7 +222,7 @@ test.describe("held item detail", () => {
         `#!/usr/bin/env node\nconst replies = ${JSON.stringify(replies)};\nprocess.stdout.write(JSON.stringify(replies[process.argv[2]]));\n`,
       );
       await chmod(tool, 0o755);
-      const settings = join(configHome, "beads-ui", "beads-ui.toml");
+      const settings = join(app.configHome, "beads-ui", "beads-ui.toml");
       await writeFile(
         settings,
         `${await readFile(settings, "utf8")}\n[review]\ncommand = ["${tool}"]\n`,
