@@ -6,6 +6,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -237,6 +239,34 @@ const STORES: Record<string, Issue[]> = {
 };
 
 describe("the host refresher", { timeout: budget(30_000) }, () => {
+  it.runIf(existsSync("/proc/self/cwd"))(
+    "should run from its state directory, not the directory of the session that started it",
+    () => {
+      const h = host(STORES);
+      const caller = mkdtempSync(join(tmpdir(), "refresher-caller-"));
+      const ran = spawnSync(
+        process.execPath,
+        [
+          REFRESHER,
+          "start",
+          "--state-dir",
+          h.state,
+          "--home",
+          h.home,
+          "--token",
+          "token-cwdcwdcw",
+          ...FAST,
+        ],
+        { cwd: caller, env: h.env, encoding: "utf8" },
+      );
+      expect(ran.status, ran.stderr).toBe(0);
+      const { pid } = JSON.parse(ran.stdout) as { pid: number };
+      started.push(pid);
+
+      expect(readlinkSync(`/proc/${pid}/cwd`)).toBe(realpathSync(h.state));
+    },
+  );
+
   it("should start detached in its own process group and write every store's counts by owner with a heartbeat", async () => {
     const h = host(STORES);
     register(h, "ops-vm-3");

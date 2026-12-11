@@ -1206,6 +1206,7 @@ function start(options) {
   const self = fileURLToPath(import.meta.url);
   const args = process.argv.slice(3);
   const child = spawn(process.execPath, [self, "run", ...args], {
+    cwd: options["state-dir"],
     detached: true,
     stdio: "ignore",
   });
