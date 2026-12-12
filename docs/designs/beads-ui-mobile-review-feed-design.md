@@ -267,6 +267,29 @@ Opened decision, full-screen sheet:
 
 Settings screen: profiles (weights as sliders with numeric entry, kind weights, filter, sort mode, focus limit), buried items with their rules, and the app's feedback entry.
 
+Wireframe round F0 coverage. Images are in `docs/designs/evidence/mobile-review-feed/screenshots/`, each at 390 px (`-390.png`) and 1280 px (`-1280.png`); the HTML sources and the screenshot script are in `docs/designs/evidence/mobile-review-feed/wireframes/` (`node screenshot.mjs <dir with node_modules/playwright> <wireframes dir> <output dir>`). Every region carries a dark label in the image. The proposal lists no regions for the opened blocker, so those rows follow the blocker description in [Review cards](#review-cards). At 1280 px the opened screens show the side panel beside a short feed, as Review cards specifies for 1024 px and wider.
+
+| Screen | Region in the proposal | Image(s) |
+| --- | --- | --- |
+| Feed | 1 Top bar: profile picker, filter chip, search | `feed-390.png`, `feed-1280.png` |
+| Feed | 2 Counts strip: decisions, blockers, questions chips | `feed-390.png`, `feed-1280.png` |
+| Feed | 3 New-items pill | `feed-390.png`, `feed-1280.png` |
+| Feed | 4 Card rows: kind icon and priority, two-line title, store, reason line, recommended label with approve, swipe-left Bury and Snooze | `feed-390.png`, `feed-1280.png` |
+| Feed | 5 Focus fold | `feed-390.png`, `feed-1280.png` |
+| Feed | 6 Bottom tabs | `feed-390.png`, `feed-1280.png` |
+| Opened decision | 1 Header: back, title, store and task link, feedback | `decision-390.png`, `decision-1280.png` |
+| Opened decision | 2 Outline row | `decision-390.png`, `decision-1280.png` |
+| Opened decision | 3 Question and Context, each with a collapse control | `decision-390.png`, `decision-1280.png` |
+| Opened decision | 4 Options: letter and label, pros, cons, Choose, note field, recommended mark | `decision-390.png`, `decision-1280.png` |
+| Opened decision | 5 Recommendation: chosen letter, reasoning, how cons are handled | `decision-390.png`, `decision-1280.png` |
+| Opened decision | 6 Answer bar: selected option, general feedback, Send, undo | `decision-390.png`, `decision-1280.png` |
+| Opened blocker | Header, outline row, what it waits on, why, what unblocks it, unblock form, full context | `blocker-390.png`, `blocker-1280.png` |
+| Settings | Profiles: weight sliders with numeric entry, kind weights, filter, sort mode, focus limit | `settings-390.png`, `settings-1280.png` |
+| Settings | Buried items with their rules | `settings-390.png`, `settings-1280.png` |
+| Settings | App feedback entry | `settings-390.png`, `settings-1280.png` |
+
+T-0.1 check by the builder: every row above names a region present in both widths (all eight PNGs were opened and read), so neither AC has an uncovered region. The outline row's "Full context" target appears as a collapsed section at the end of both opened screens.
+
 ### Feedback capture
 
 Every card and every screen has a feedback control. The owner picks what the feedback is about, and the server files it as a Beads issue in the store configured for that target, with a comment on the source item linking to it ([D-4](#d-4)):
