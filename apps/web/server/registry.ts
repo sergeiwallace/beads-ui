@@ -145,12 +145,14 @@ export interface OpenStore {
   repository: string;
   /** The directory bd runs in. */
   path: string;
+  /** Its origin remote as host then path segments, when it has one. */
+  remote?: readonly string[];
   bd: BdClient;
 }
 
 /** What one reading of the allowlist and the host's stores found. */
 export interface RegistryReading {
-  open: { repository: string; path: string }[];
+  open: { repository: string; path: string; remote?: readonly string[] }[];
   /** Why no store is open, while none is. */
   closed?: string;
   /** The open store the directory the server started in reads, when that store is open. */
@@ -259,10 +261,14 @@ export function createStoreRegistry(options: RegistryOptions): StoreRegistry {
     const unlisted = known.filter((candidate) => !listed(candidate.identity));
     options.health.recordStores(unlisted.length, ambiguous);
 
-    const open = [...opened].map(([i, repository]) => ({
-      repository,
-      path: known[i]?.store.path ?? "",
-    }));
+    const open = [...opened].map(([i, repository]) => {
+      const remote = known[i]?.identity.remote;
+      return {
+        repository,
+        path: known[i]?.store.path ?? "",
+        ...(remote === undefined ? {} : { remote }),
+      };
+    });
     const hereIdentity = await identityOf(options.repoRoot);
     const startedIndex = known.findIndex(
       (candidate) => candidate.identity.key === hereIdentity.key,

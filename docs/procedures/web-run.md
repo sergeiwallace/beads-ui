@@ -49,6 +49,24 @@ its repository. When one entry names more than one repository on the host (two c
 `my-repo` with different owners, say), the server opens none of them through it and the health
 line names the entry; name the owner or the path instead.
 
+The mobile review feed adds a second check beside the allowlist, so a client's store listed by
+mistake still never reaches the feed:
+
+```toml
+[hosts]
+allow_repos = ["my-repo", "my-org/my-other-repo"]
+tenant = "personal"                              # this deployment's tenant
+other_tenant_remotes = ["github.com/client-org/*"]   # remotes that belong to other tenants
+```
+
+A pattern is a remote's host and path segments, matched from the start and case folded, with `*`
+matching any run of characters inside one segment, so `github.com/client-org/*` and
+`github.com/client-org` both cover every repository of that organisation. The feed reads no store
+whose `origin` remote matches a pattern, even when it is allowlisted, and the health line counts
+the refusals without naming the store. With `tenant` missing or malformed the feed reads no store
+at all and the health line says why. A repository with no remote matches no pattern. The Board and
+Review still read through the allowlist alone.
+
 A `state:` value names a file in the server's state directory,
 `$XDG_STATE_HOME/beads-ui/web/` (or `~/.local/state/beads-ui/web/`). The first start generates
 the host admin secret in `.admin-key`, the MCP token and an empty receiver token map there, each

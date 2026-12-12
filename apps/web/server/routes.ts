@@ -12,7 +12,7 @@ import {
   validCloseReason,
 } from "@beads-ui/core";
 import type { BdResult } from "@sergeiwallace/beads-ui-bd-node";
-import type { Allowlist, AllowlistHealth } from "./allowlist.ts";
+import type { Allowlist, AllowlistHealth, TenantDeclaration } from "./allowlist.ts";
 import type { Caller } from "./auth.ts";
 import { CONCURRENT_STORES, inTurn } from "./concurrency.ts";
 import type { WebConfig } from "./config.ts";
@@ -47,6 +47,8 @@ export interface ApiContext {
    * every call. Every queue or store row passes filterAllowed before it is returned.
    */
   allowlist(host?: string): Promise<Allowlist>;
+  /** This deployment's tenant declaration (feed design D-5), read again on every call. */
+  tenant(): Promise<TenantDeclaration>;
   /** What filterAllowed dropped, counted for the health line without naming a repository. */
   health: AllowlistHealth;
   /** The dispatch store the receiver API serves, with the signer and the expiry sweep. */

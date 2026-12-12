@@ -269,29 +269,46 @@ export function parseFeedProfile(name: string, value: unknown): Result<FeedProfi
   };
 }
 
-/** The open items `key` blocks within `depth` blocks edges; built by blocksGraph. */
+/** Who waits on whom over blocks edges; built by blocksGraph. */
 export interface BlocksGraph {
+  /** The open issues that list `id` as a blocks dependency. */
   dependents(id: string): readonly string[];
+  /**
+   * Whether `id` has a blocks edge to an issue the graph was not given, such as one in a store
+   * this deployment may not read, or an `external:` reference.
+   */
+  crossesUnread(id: string): boolean;
 }
 
 /**
  * Who each issue unblocks: an issue listing `{type: "blocks", id: X}` waits on X, so it is one of
- * X's dependents. Only open dependents count.
+ * X's dependents. Only open dependents count. `issues` is every issue the deployment may read,
+ * closed ones included, so an edge to any other id is an edge into what it cannot read.
  */
 export function blocksGraph(issues: readonly Issue[]): BlocksGraph {
+  const known = new Set(issues.map((issue) => issue.id));
   const dependents = new Map<string, string[]>();
+  const crossing = new Set<string>();
   for (const issue of issues) {
-    if (issue.status === "closed") continue;
     for (const dependency of issue.dependencies) {
       if (dependency.type !== "blocks") continue;
+      if (!known.has(dependency.id)) crossing.add(issue.id);
+      if (issue.status === "closed") continue;
       dependents.set(dependency.id, [...(dependents.get(dependency.id) ?? []), issue.id]);
     }
   }
-  return { dependents: (id) => dependents.get(id) ?? [] };
+  return {
+    dependents: (id) => dependents.get(id) ?? [],
+    crossesUnread: (id) => crossing.has(id),
+  };
 }
 
-/** The distinct open items reachable from `id` over blocks edges within `depth` steps. */
-export function unblocksCount(id: string, graph: BlocksGraph, depth: number): number {
+/**
+ * The distinct open items reachable from `id` over blocks edges within `depth` steps, or no data
+ * when `id` has a blocks edge into what the deployment cannot read, never a count of zero.
+ */
+export function unblocksCount(id: string, graph: BlocksGraph, depth: number): number | "no-data" {
+  if (graph.crossesUnread(id)) return "no-data";
   const seen = new Set<string>([id]);
   let frontier = [id];
   for (let step = 0; step < depth && frontier.length > 0; step++) {
