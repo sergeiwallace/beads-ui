@@ -267,7 +267,7 @@ Opened decision, full-screen sheet:
 
 Settings screen: profiles (weights as sliders with numeric entry, kind weights, filter, sort mode, focus limit), buried items with their rules, and the app's feedback entry.
 
-Wireframe round F0 coverage. Images are in `docs/designs/evidence/mobile-review-feed/`, each at 390 px (`-390.png`) and 1280 px (`-1280.png`); the HTML sources and the screenshot script are in its `wireframes/` folder (`node screenshot.mjs <dir with node_modules/playwright> <wireframes dir> <output dir>`). Every region carries a dark label in the image. The proposal lists no regions for the opened blocker, so those rows follow the blocker description in [Review cards](#review-cards). At 1280 px the opened screens show the side panel beside a short feed, as Review cards specifies for 1024 px and wider.
+Wireframe round F0 coverage. Images are in `docs/designs/evidence/mobile-review-feed/screenshots/`, each at 390 px (`-390.png`) and 1280 px (`-1280.png`); the HTML sources and the screenshot script are in `docs/designs/evidence/mobile-review-feed/wireframes/` (`node screenshot.mjs <dir with node_modules/playwright> <wireframes dir> <output dir>`). Every region carries a dark label in the image. The proposal lists no regions for the opened blocker, so those rows follow the blocker description in [Review cards](#review-cards). At 1280 px the opened screens show the side panel beside a short feed, as Review cards specifies for 1024 px and wider.
 
 | Screen | Region in the proposal | Image(s) |
 | --- | --- | --- |
