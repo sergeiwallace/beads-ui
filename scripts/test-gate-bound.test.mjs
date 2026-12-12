@@ -688,6 +688,10 @@ describe("Playwright's workers", () => {
     [2, 2],
   ]) {
     test(`should run ${expected} worker(s) when BEADS_UI_TEST_JOBS is ${jobs ?? "unset"}`, () => {
+      const install = spawnSync(process.execPath, [join(E2E, "check-install.mjs")], {
+        encoding: "utf8",
+      });
+      assert.equal(install.status, 0, install.stderr);
       const result = listed(jobs);
       assert.equal(result.status, 0, result.stderr);
       assert.equal(JSON.parse(result.stdout).config.workers, expected);

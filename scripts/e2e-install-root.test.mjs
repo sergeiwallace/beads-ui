@@ -111,6 +111,10 @@ test("should exit non-zero naming the library repo, the credential route and npm
 });
 
 test("should fail npm run test:e2e at the type-check, before any browser starts, when a spec under e2e has a type error", () => {
+  const install = spawnSync(process.execPath, [join(e2e, "check-install.mjs")], {
+    encoding: "utf8",
+  });
+  assert.equal(install.status, 0, install.stderr);
   const seeded = join(e2e, "zz-seeded-type-error.spec.ts");
   writeFileSync(
     seeded,
