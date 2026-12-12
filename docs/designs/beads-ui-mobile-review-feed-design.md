@@ -135,7 +135,18 @@ No separate research doc was run for this design; the comparison below was gathe
 
 ## Design Overview
 
-**Status:** stub; to be filled during and after implementation.
+**Status:** partly filled; F1 is built, later phases fill the rest.
+
+Phase F1 lives in the shared core as two pure modules. `plugins/beads-ui/core/src/feed.ts` scores a `FeedCandidate` (the Review queue's own `ReviewQueueEntry` plus the card kind, the store, whether it waits on the owner, its alignment and its unblocks count), builds the reason line, validates profiles, applies bury rules and the focus limit, and orders by rank with `compareQueueEntries` as the tie-break, so the zero-weight profile is the Review order by construction rather than by a copy of it. `rankFeed` is the one entry point: filter, bury, score, sort, fold. `plugins/beads-ui/core/src/feed-filter.ts` holds the widened grammar; the metadata keys a filter may name, and their types, are read from the candidates themselves (`feedFilterSchema`), which is how "the fields the open stores actually carry" is decided.
+
+Choices the ACs left open, made in F1:
+
+- The composite `C_i` is `metadata.value / metadata.effort` on the curation scale (read by `curationOf`); either one absent makes the value feature missing.
+- Alignment `A_i` is an input to the score. The goals system computes it; until it ships every candidate scores with `A_i = 0`.
+- The reason is the up-to-three largest non-zero weighted terms, largest first, followed by one `missing <feature>` mark per missing feature.
+- `due` with no due date scores 0 and is not marked missing, since most tasks carry none; `owner` and `kind` are never missing.
+- In the filter, a date field takes only `<`, `<=`, `>`, `>=`, against an ISO date or a relative span (`7d`, `12h`, `2w`); `updated:<7d` reads "updated less than 7 days ago".
+- A bury rule's target store is carried on the bury entry (`store`), and `until_closed` names a store and an issue id, so the tenant guard can check both without parsing keys.
 
 ## Architecture
 
