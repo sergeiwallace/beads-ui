@@ -236,6 +236,55 @@ export {
   receiptSource,
 } from "./dispatch-store.js";
 export type {
+  BlocksGraph,
+  BuryContext,
+  BuryEntry,
+  BuryRule,
+  Feed,
+  FeedCandidate,
+  FeedFeature,
+  FeedFeatureValue,
+  FeedFold,
+  FeedItem,
+  FeedKind,
+  FeedKindWeights,
+  FeedOptions,
+  FeedProfile,
+  FeedSettings,
+  FeedWeights,
+  ProfileError,
+} from "./feed.js";
+export {
+  blocksGraph,
+  buryReleased,
+  compareFeedItems,
+  DEFAULT_FEED_PROFILES,
+  DEFAULT_FEED_SETTINGS,
+  FEED_FEATURES,
+  FEED_KINDS,
+  parseFeedProfile,
+  rankFeed,
+  scoreFeedItem,
+  unblocksCount,
+} from "./feed.js";
+export type {
+  FeedFieldType,
+  FeedFilter,
+  FeedFilterError,
+  FeedFilterOp,
+  FeedFilterSchema,
+  FeedFilterTerm,
+} from "./feed-filter.js";
+export {
+  acceptedFeedKeys,
+  applyFeedFilter,
+  describeFeedFilterError,
+  FEED_FILTER_OPS,
+  feedFilterSchema,
+  parseFeedFilter,
+  tokenizeFeedFilter,
+} from "./feed-filter.js";
+export type {
   Filter,
   FilterError,
   FilterKey,
