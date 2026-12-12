@@ -135,7 +135,22 @@ No separate research doc was run for this design; the comparison below was gathe
 
 ## Design Overview
 
-**Status:** stub; to be filled during and after implementation.
+**Status:** partly filled; F1 and F2 are built, later phases fill the rest.
+
+Phase F1 lives in the shared core as two pure modules. `plugins/beads-ui/core/src/feed.ts` scores a `FeedCandidate` (the Review queue's own `ReviewQueueEntry` plus the card kind, the store, whether it waits on the owner, its alignment and its unblocks count), builds the reason line, validates profiles, applies bury rules and the focus limit, and orders by rank with `compareQueueEntries` as the tie-break, so the zero-weight profile is the Review order by construction rather than by a copy of it. `rankFeed` is the one entry point: filter, bury, score, sort, fold. `plugins/beads-ui/core/src/feed-filter.ts` holds the widened grammar; the metadata keys a filter may name, and their types, are read from the candidates themselves (`feedFilterSchema`), which is how "the fields the open stores actually carry" is decided.
+
+Choices the ACs left open, made in F1:
+
+- The composite `C_i` is `metadata.value / metadata.effort` on the curation scale (read by `curationOf`); either one absent makes the value feature missing.
+- Alignment `A_i` is an input to the score. The goals system computes it; until it ships every candidate scores with `A_i = 0`.
+- The reason is the up-to-three largest non-zero weighted terms, largest first, followed by one `missing <feature>` mark per missing feature.
+- `due` with no due date scores 0 and is not marked missing, since most tasks carry none; `owner` and `kind` are never missing.
+- In the filter, a date field takes only `<`, `<=`, `>`, `>=`, against an ISO date or a relative span (`7d`, `12h`, `2w`); `updated:<7d` reads "updated less than 7 days ago".
+- A bury rule's target store is carried on the bury entry (`store`), and `until_closed` names a store and an issue id, so the tenant guard can check both without parsing keys.
+
+Phase F2 extends `apps/web/server/allowlist.ts`. `readTenant` reads `[hosts] tenant` and `[hosts] other_tenant_remotes` at call time; a missing or malformed declaration is a reason, never a default. `feedAccess` takes the registry's open stores (the D-18 allowlist, unchanged) and drops every store whose `origin` remote matches an other-tenant pattern, counting it on the health line without naming it; with no readable declaration it opens no store for the feed. `feedReviewItems` drops review items with no repository, or from a store the feed may not read, and counts each kind. `refuseFeedRef` checks a feedback target, a saved filter's `store:` terms and a bury rule's stores, and names the rule that refused it (`tenant guard` or `allowlist`) without naming the store. In the core, `unblocksCount` answers `no-data` for an item with a blocks edge to an issue the graph was not given, which is how an edge into an unreadable store shows.
+
+The guard covers the paths the feed adds and nothing else: the Board, Review and every existing route still read through the allowlist alone, so a deployment that has not declared a tenant keeps working as before. F3's routes must take their stores from `feedAccess` and pass every stored setting through `refuseFeedRef`. Whether the existing routes should also pass the tenant guard is left for the owner, since it would close every store on a deployment that has not yet declared a tenant.
 
 ## Architecture
 

@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DispatchStoreError } from "@beads-ui/core";
-import { AllowlistHealth, readAllowlist } from "./allowlist.ts";
+import { AllowlistHealth, readAllowlist, readTenant } from "./allowlist.ts";
 import { type App, createApp } from "./app.ts";
 import { AuthLayer, AuthRefused, type AuthSettings, loadAuth } from "./auth.ts";
 import { requestScope } from "./bd-queue.ts";
@@ -204,6 +204,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     stores,
     config: () => readWebConfig(options.repoRoot, options.configEnv),
     allowlist,
+    tenant: () => readTenant(options.configEnv),
     health,
     dispatches,
     ladder,
